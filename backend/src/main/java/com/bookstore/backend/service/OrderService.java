@@ -35,6 +35,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -196,6 +197,66 @@ public class OrderService {
             .findById(id)
             .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
     return convertToDTO(order);
+  }
+
+  public OrderDTO getOrderByIdForUser(String id, String userId) {
+    Order order =
+        orderRepository
+            .findById(id)
+            .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
+    if (userId == null || order.getUser() == null || !userId.equals(order.getUser().getId())) {
+      throw new AccessDeniedException("Bạn không có quyền xem đơn hàng của người dùng khác");
+    }
+    return convertToDTO(order);
+  }
+
+  public OrderDTO getOrderByOrderCodeForMomoPayment(String orderCode, String userId) {
+    Order order =
+        orderRepository
+            .findByOrderCode(orderCode)
+            .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
+    if (userId == null || order.getUser() == null || !userId.equals(order.getUser().getId())) {
+      throw new AccessDeniedException("Bạn không có quyền thanh toán đơn hàng của người dùng khác");
+    }
+    if (!"momo".equalsIgnoreCase(order.getPaymethod())
+        || !Integer.valueOf(-1).equals(order.getStatus())) {
+      throw new IllegalStateException("Đơn hàng không ở trạng thái chờ thanh toán MoMo");
+    }
+    return convertToDTO(order);
+  }
+
+  @Transactional
+  public OrderDTO cancelOrderByCustomer(String orderId, String userId) {
+    Order order =
+        orderRepository
+            .findById(orderId)
+            .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
+    if (userId == null || order.getUser() == null || !userId.equals(order.getUser().getId())) {
+      throw new AccessDeniedException("Bạn không có quyền hủy đơn hàng của người dùng khác");
+    }
+
+    Integer currentStatus = order.getStatus();
+    if (currentStatus == null || (currentStatus != 0 && currentStatus != -1)) {
+      throw new IllegalStateException(
+          "Chỉ có thể hủy đơn hàng đang chờ xác nhận hoặc chờ thanh toán");
+    }
+
+    if (currentStatus == 0 && "momo".equalsIgnoreCase(order.getPaymethod())) {
+      throw new IllegalStateException(
+          "Đơn hàng đã thanh toán MoMo vui lòng liên hệ cửa hàng để được hỗ trợ hủy và hoàn tiền");
+    }
+
+    if (currentStatus == 0 && order.getItems() != null) {
+      for (OrderDetail detail : order.getItems()) {
+        Product product = detail.getProduct();
+        product.setStock(product.getStock() + detail.getQuantity());
+        productRepository.save(product);
+      }
+    }
+
+    order.setStatus(4);
+    Order updatedOrder = orderRepository.save(order);
+    return convertToDTO(updatedOrder);
   }
 
   @Transactional

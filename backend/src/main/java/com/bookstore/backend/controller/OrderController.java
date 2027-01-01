@@ -2,6 +2,8 @@ package com.bookstore.backend.controller;
 
 import com.bookstore.backend.dto.CreateOrderRequest;
 import com.bookstore.backend.dto.OrderDTO;
+import com.bookstore.backend.security.SecurityUtils;
+import com.bookstore.backend.security.UserRole;
 import com.bookstore.backend.service.OrderService;
 import java.time.LocalDate;
 import java.util.Arrays;
@@ -14,7 +16,6 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/order")
-@CrossOrigin(origins = "*")
 public class OrderController {
 
   private final OrderService orderService;
@@ -23,7 +24,7 @@ public class OrderController {
     this.orderService = orderService;
   }
 
-  // order cho admin
+  // order cho admin / nhân viên bán hàng
   @GetMapping
   public ResponseEntity<?> getAllOrders(
       @RequestParam(defaultValue = "1") int page,
@@ -49,7 +50,12 @@ public class OrderController {
 
   @GetMapping("/{id}")
   public ResponseEntity<OrderDTO> getOrderById(@PathVariable String id) {
-    OrderDTO orderDTO = orderService.getOrderById(id);
+    OrderDTO orderDTO;
+    if (SecurityUtils.hasRole(UserRole.ADMIN) || SecurityUtils.hasRole(UserRole.SALES_STAFF)) {
+      orderDTO = orderService.getOrderById(id);
+    } else {
+      orderDTO = orderService.getOrderByIdForUser(id, SecurityUtils.requireCurrentUserId());
+    }
     return ResponseEntity.ok(orderDTO);
   }
 
@@ -60,10 +66,48 @@ public class OrderController {
     return ResponseEntity.ok(updatedOrder);
   }
 
-  // order cho customer
+  // order cho customer (endpoint cá nhân chuẩn /me)
+  @PostMapping("/me")
+  public ResponseEntity<OrderDTO> createMyOrder(@RequestBody CreateOrderRequest request) {
+    OrderDTO createdOrder = orderService.createOrder(request, SecurityUtils.requireCurrentUserId());
+    return ResponseEntity.ok(createdOrder);
+  }
+
+  @GetMapping("/me")
+  public ResponseEntity<?> getMyOrders(
+      @RequestParam(defaultValue = "1") int page,
+      @RequestParam(defaultValue = "12") int limit,
+      @RequestParam(required = false) Integer status) {
+    Page<OrderDTO> orderPage =
+        orderService.getOrdersByUserAndStatus(
+            SecurityUtils.requireCurrentUserId(), page, limit, status);
+
+    return ResponseEntity.ok(
+        Map.of(
+            "orders", orderPage.getContent(),
+            "totalPages", orderPage.getTotalPages(),
+            "total", orderPage.getTotalElements()));
+  }
+
+  @GetMapping("/me/{orderCode}")
+  public ResponseEntity<OrderDTO> getMyOrderByCode(@PathVariable String orderCode) {
+    OrderDTO order =
+        orderService.getOrderByUserAndCode(SecurityUtils.requireCurrentUserId(), orderCode);
+    return ResponseEntity.ok(order);
+  }
+
+  @PatchMapping("/me/{id}/cancel")
+  public ResponseEntity<OrderDTO> cancelMyOrder(@PathVariable String id) {
+    OrderDTO cancelledOrder =
+        orderService.cancelOrderByCustomer(id, SecurityUtils.requireCurrentUserId());
+    return ResponseEntity.ok(cancelledOrder);
+  }
+
+  // order cho customer (giữ đường dẫn cũ có kiểm tra chủ sở hữu)
   @PostMapping("/user/{userId}")
   public ResponseEntity<OrderDTO> createOrder(
       @RequestBody CreateOrderRequest request, @PathVariable String userId) {
+    SecurityUtils.requireCurrentUserMatches(userId);
     OrderDTO createdOrder = orderService.createOrder(request, userId);
     return ResponseEntity.ok(createdOrder);
   }
@@ -71,6 +115,7 @@ public class OrderController {
   @GetMapping("/user/{userId}/{orderCode}")
   public ResponseEntity<OrderDTO> getOrderByUserAndCode(
       @PathVariable String userId, @PathVariable String orderCode) {
+    SecurityUtils.requireCurrentUserMatches(userId);
     OrderDTO order = orderService.getOrderByUserAndCode(userId, orderCode);
     return ResponseEntity.ok(order);
   }
@@ -81,6 +126,7 @@ public class OrderController {
       @RequestParam(defaultValue = "1") int page,
       @RequestParam(defaultValue = "12") int limit,
       @RequestParam(required = false) Integer status) {
+    SecurityUtils.requireCurrentUserMatches(userId);
     Page<OrderDTO> orderPage = orderService.getOrdersByUserAndStatus(userId, page, limit, status);
 
     return ResponseEntity.ok(

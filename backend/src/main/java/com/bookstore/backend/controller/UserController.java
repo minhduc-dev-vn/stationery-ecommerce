@@ -1,7 +1,9 @@
 package com.bookstore.backend.controller;
 
+import com.bookstore.backend.dto.UpdateProfileRequest;
 import com.bookstore.backend.dto.UserDTO;
 import com.bookstore.backend.entities.User;
+import com.bookstore.backend.security.SecurityUtils;
 import com.bookstore.backend.service.UserService;
 import java.util.Map;
 import org.springframework.data.domain.Page;
@@ -10,7 +12,6 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/user")
-@CrossOrigin(origins = "*")
 public class UserController {
 
   private final UserService userService;
@@ -19,7 +20,20 @@ public class UserController {
     this.userService = userService;
   }
 
-  // customer
+  // Hồ sơ cá nhân của tài khoản đang đăng nhập
+  @GetMapping("/me")
+  public ResponseEntity<UserDTO> getMyProfile() {
+    String userId = SecurityUtils.requireCurrentUserId();
+    return ResponseEntity.ok(userService.getProfile(userId));
+  }
+
+  @PutMapping("/me")
+  public ResponseEntity<UserDTO> updateMyProfile(@RequestBody UpdateProfileRequest request) {
+    String userId = SecurityUtils.requireCurrentUserId();
+    return ResponseEntity.ok(userService.updateProfile(userId, request));
+  }
+
+  // Quản trị tài khoản (ADMIN)
   @GetMapping("/customer")
   public ResponseEntity<?> getAllCustomers(
       @RequestParam(defaultValue = "1") int page,
@@ -34,7 +48,6 @@ public class UserController {
             "total", customers.getTotalElements()));
   }
 
-  // admin
   @GetMapping("/admin")
   public ResponseEntity<?> getAllAdmins(
       @RequestParam(defaultValue = "1") int page,
@@ -53,7 +66,7 @@ public class UserController {
   public ResponseEntity<UserDTO> getUserById(@PathVariable String id) {
     return userService
         .getUserById(id)
-        .map(userDTO -> ResponseEntity.ok(userDTO))
+        .map(ResponseEntity::ok)
         .orElseGet(() -> ResponseEntity.notFound().build());
   }
 

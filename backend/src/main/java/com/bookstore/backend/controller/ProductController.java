@@ -2,6 +2,7 @@ package com.bookstore.backend.controller;
 
 import com.bookstore.backend.dto.ProductDTO;
 import com.bookstore.backend.dto.ProductDetailDTO;
+import com.bookstore.backend.dto.UpdateStockRequest;
 import com.bookstore.backend.entities.Product;
 import com.bookstore.backend.service.ProductService;
 import java.util.List;
@@ -14,7 +15,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/product")
-@CrossOrigin(origins = "*")
 public class ProductController {
 
   private final ProductService productService;
@@ -128,6 +128,21 @@ public class ProductController {
       @RequestPart(value = "files", required = false) List<MultipartFile> files) {
     ProductDetailDTO updatedProduct = productService.updateProduct(id, product, files);
     return ResponseEntity.ok(updatedProduct);
+  }
+
+  @PatchMapping("/stock/{id}")
+  public ResponseEntity<Map<String, Object>> updateProductStock(
+      @PathVariable String id, @RequestBody UpdateStockRequest request) {
+    if (request == null || request.getStock() == null) {
+      throw new IllegalArgumentException("Số lượng tồn kho không được để trống");
+    }
+
+    Product updated = productService.updateProductStock(id, request.getStock());
+
+    return ResponseEntity.ok(
+        Map.of(
+            "id", updated.getId(),
+            "stock", updated.getStock()));
   }
 
   @PatchMapping("/status/{id}")

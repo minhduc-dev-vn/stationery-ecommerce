@@ -1,6 +1,7 @@
 package com.bookstore.backend.utils;
 
 import com.bookstore.backend.entities.User;
+import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;
@@ -37,8 +38,14 @@ public class JwtUtils {
         .compact();
   }
 
+  public String extractUserId(String token) {
+    Claims claims =
+        Jwts.parserBuilder().setSigningKey(getSigningKey()).build().parseClaimsJws(token).getBody();
+    return claims.getSubject();
+  }
+
   public Map<String, Object> getUserFromToken(String token) {
-    var claims =
+    Claims claims =
         Jwts.parserBuilder().setSigningKey(getSigningKey()).build().parseClaimsJws(token).getBody();
 
     Map<String, Object> userDetails = new HashMap<>();

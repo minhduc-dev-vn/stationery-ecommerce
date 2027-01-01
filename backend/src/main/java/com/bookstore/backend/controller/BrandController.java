@@ -10,7 +10,6 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/brand")
-@CrossOrigin(origins = "*")
 public class BrandController {
 
   private final BrandService brandService;

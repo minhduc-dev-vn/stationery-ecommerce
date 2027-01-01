@@ -18,6 +18,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -150,13 +151,25 @@ public class CartService {
     }
   }
 
+  private void requireCartItemOwner(CartItem item, String currentUserId) {
+    if (currentUserId == null
+        || item.getCart() == null
+        || item.getCart().getUser() == null
+        || !currentUserId.equals(item.getCart().getUser().getId())) {
+      throw new AccessDeniedException(
+          "Bạn không có quyền thao tác với giỏ hàng của người dùng khác");
+    }
+  }
+
   @Transactional
-  public void updateCartItemQuantity(String cartItemId, int quantity) {
+  public void updateCartItemQuantity(String cartItemId, String currentUserId, int quantity) {
     CartItem item =
         cartItemRepository
             .findById(cartItemId)
             .orElseThrow(
                 () -> new EntityNotFoundException("Sản phẩm trong giỏ hàng không tìm thấy"));
+
+    requireCartItemOwner(item, currentUserId);
 
     if (quantity <= 0) {
       cartItemRepository.delete(item);
@@ -178,11 +191,12 @@ public class CartService {
   }
 
   @Transactional
-  public void removeItemFromCart(String cartItemId) {
+  public void removeItemFromCart(String cartItemId, String currentUserId) {
     CartItem item =
         cartItemRepository
             .findById(cartItemId)
             .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy"));
+    requireCartItemOwner(item, currentUserId);
     cartItemRepository.delete(item);
   }
 }

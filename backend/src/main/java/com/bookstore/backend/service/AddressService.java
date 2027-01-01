@@ -8,6 +8,7 @@ import com.bookstore.backend.repository.UserRepository;
 import com.bookstore.backend.utils.ValidationUtils;
 import jakarta.persistence.EntityNotFoundException;
 import java.util.List;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -21,26 +22,47 @@ public class AddressService {
     this.userRepository = userRepository;
   }
 
-  // lấy các address của customer dựa vào id
-  public List<Address> getAddressesByUserId(String userId) {
-    return addressRepository.findByUserId(userId);
+  private AddressDTO toDTO(Address address) {
+    return AddressDTO.builder()
+        .id(address.getId())
+        .fullname(address.getFullname())
+        .phone(address.getPhone())
+        .speaddress(address.getSpeaddress())
+        .ward(address.getWard())
+        .city(address.getCity())
+        .userId(address.getUser() != null ? address.getUser().getId() : null)
+        .build();
   }
 
-  // lấy 1 address của customer dựa vào id
-  public Address getAddressByIdAndUserId(String id, String userId) {
-    return addressRepository
-        .findByIdAndUserId(id, userId)
-        .orElseThrow(() -> new EntityNotFoundException("Địa chỉ không tìm thấy"));
+  public List<AddressDTO> getAddressesByUserId(String userId) {
+    return addressRepository.findByUserId(userId).stream().map(this::toDTO).toList();
   }
 
-  // tạo address
-  public Address createAddress(AddressDTO dto) {
-    if (!ValidationUtils.validatePhone(dto.getPhone())) {
+  public AddressDTO getAddressByIdAndUserId(String id, String userId) {
+    Address address =
+        addressRepository
+            .findById(id)
+            .orElseThrow(() -> new EntityNotFoundException("Địa chỉ không tìm thấy"));
+
+    if (address.getUser() == null || !userId.equals(address.getUser().getId())) {
+      throw new AccessDeniedException("Bạn không có quyền truy cập địa chỉ này");
+    }
+    return toDTO(address);
+  }
+
+  public AddressDTO createAddress(String currentUserId, AddressDTO dto) {
+    if (dto == null || !ValidationUtils.validatePhone(dto.getPhone())) {
       throw new IllegalArgumentException("Số điện thoại không hợp lệ");
     }
+    if (dto.getUserId() != null
+        && !dto.getUserId().isBlank()
+        && !currentUserId.equals(dto.getUserId())) {
+      throw new AccessDeniedException("Bạn không thể tạo địa chỉ cho tài khoản khác");
+    }
+
     User user =
         userRepository
-            .findById(dto.getUserId())
+            .findById(currentUserId)
             .orElseThrow(() -> new EntityNotFoundException("Người dùng không tìm thấy"));
 
     Address address =
@@ -53,45 +75,50 @@ public class AddressService {
             .user(user)
             .build();
 
-    return addressRepository.save(address);
+    return toDTO(addressRepository.save(address));
   }
 
-  // cập nhật address
-  public Address updateAddress(String id, AddressDTO dto) {
-    if (!ValidationUtils.validatePhone(dto.getPhone())) {
+  public AddressDTO updateAddress(String id, String currentUserId, AddressDTO dto) {
+    if (dto == null || !ValidationUtils.validatePhone(dto.getPhone())) {
       throw new IllegalArgumentException("Số điện thoại không hợp lệ");
     }
 
-    return addressRepository
-        .findById(id)
-        .map(
-            existingAddress -> {
-              existingAddress.setFullname(dto.getFullname());
-              existingAddress.setPhone(dto.getPhone());
-              existingAddress.setSpeaddress(dto.getSpeaddress());
-              existingAddress.setWard(dto.getWard());
-              existingAddress.setCity(dto.getCity());
+    Address existingAddress =
+        addressRepository
+            .findById(id)
+            .orElseThrow(() -> new EntityNotFoundException("Địa chỉ không tìm thấy"));
 
-              if (dto.getUserId() != null) {
-                User user =
-                    userRepository
-                        .findById(dto.getUserId())
-                        .orElseThrow(
-                            () -> new EntityNotFoundException("Người dùng không tìm thấy"));
-                existingAddress.setUser(user);
-              }
-
-              return addressRepository.save(existingAddress);
-            })
-        .orElseThrow(() -> new EntityNotFoundException("Địa chỉ không tìm thấy"));
-  }
-
-  // xóa address
-  public void deleteAddress(String id) {
-    if (!addressRepository.existsById(id)) {
-      throw new EntityNotFoundException("Địa chỉ không tìm thấy");
+    if (existingAddress.getUser() == null
+        || !currentUserId.equals(existingAddress.getUser().getId())) {
+      throw new AccessDeniedException("Bạn không có quyền chỉnh sửa địa chỉ này");
     }
 
-    addressRepository.deleteById(id);
+    if (dto.getUserId() != null
+        && !dto.getUserId().isBlank()
+        && !currentUserId.equals(dto.getUserId())) {
+      throw new AccessDeniedException("Không được phép thay đổi chủ sở hữu địa chỉ");
+    }
+
+    existingAddress.setFullname(dto.getFullname());
+    existingAddress.setPhone(dto.getPhone());
+    existingAddress.setSpeaddress(dto.getSpeaddress());
+    existingAddress.setWard(dto.getWard());
+    existingAddress.setCity(dto.getCity());
+
+    return toDTO(addressRepository.save(existingAddress));
+  }
+
+  public void deleteAddress(String id, String currentUserId) {
+    Address existingAddress =
+        addressRepository
+            .findById(id)
+            .orElseThrow(() -> new EntityNotFoundException("Địa chỉ không tìm thấy"));
+
+    if (existingAddress.getUser() == null
+        || !currentUserId.equals(existingAddress.getUser().getId())) {
+      throw new AccessDeniedException("Bạn không có quyền xóa địa chỉ này");
+    }
+
+    addressRepository.delete(existingAddress);
   }
 }

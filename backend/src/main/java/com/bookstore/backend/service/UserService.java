@@ -1,11 +1,13 @@
 package com.bookstore.backend.service;
 
+import com.bookstore.backend.dto.UpdateProfileRequest;
 import com.bookstore.backend.dto.UserDTO;
 import com.bookstore.backend.entities.User;
 import com.bookstore.backend.repository.AddressRepository;
 import com.bookstore.backend.repository.CartRepository;
 import com.bookstore.backend.repository.OrderRepository;
 import com.bookstore.backend.repository.UserRepository;
+import com.bookstore.backend.security.UserRole;
 import com.bookstore.backend.utils.ValidationUtils;
 import jakarta.persistence.EntityNotFoundException;
 import java.util.List;
@@ -40,10 +42,20 @@ public class UserService {
     this.passwordEncoder = passwordEncoder;
   }
 
-  // lấy tất cả users có role = 3 là customer
+  private UserDTO toDTO(User user) {
+    return UserDTO.builder()
+        .id(user.getId())
+        .fullname(user.getFullname())
+        .email(user.getEmail())
+        .role(user.getRole())
+        .status(user.getStatus())
+        .build();
+  }
+
+  // Lấy tất cả khách hàng (role = CUSTOMER)
   public Page<UserDTO> getAllCustomers(int page, int limit, String q, Integer status) {
     Pageable pageable = PageRequest.of(page - 1, limit, Sort.by("createdAt").descending());
-    List<Integer> roles = List.of(3);
+    List<Integer> roles = List.of(UserRole.CUSTOMER.getCode());
 
     Page<User> customersPage;
 
@@ -59,26 +71,18 @@ public class UserService {
       customersPage = userRepository.findByRoleIn(roles, pageable);
     }
 
-    List<UserDTO> dtos =
-        customersPage.getContent().stream()
-            .map(
-                user ->
-                    UserDTO.builder()
-                        .id(user.getId())
-                        .email(user.getEmail())
-                        .role(user.getRole())
-                        .status(user.getStatus())
-                        .fullname(user.getFullname())
-                        .build())
-            .toList();
-
+    List<UserDTO> dtos = customersPage.getContent().stream().map(this::toDTO).toList();
     return new PageImpl<>(dtos, pageable, customersPage.getTotalElements());
   }
 
-  // lấy tất cả user có role là 0,1,2 là admin hoặc nhân viên
+  // Lấy tất cả quản trị viên và nhân viên (role = 0, 1, 2)
   public Page<UserDTO> getAllAdmins(int page, int limit, String q, Integer status) {
     Pageable pageable = PageRequest.of(page - 1, limit, Sort.by("createdAt").descending());
-    List<Integer> roles = List.of(0, 1, 2);
+    List<Integer> roles =
+        List.of(
+            UserRole.ADMIN.getCode(),
+            UserRole.SALES_STAFF.getCode(),
+            UserRole.WAREHOUSE_STAFF.getCode());
 
     Page<User> adminsPage;
 
@@ -94,44 +98,77 @@ public class UserService {
       adminsPage = userRepository.findByRoleIn(roles, pageable);
     }
 
-    List<UserDTO> dtos =
-        adminsPage.getContent().stream()
-            .map(
-                user ->
-                    UserDTO.builder()
-                        .id(user.getId())
-                        .email(user.getEmail())
-                        .role(user.getRole())
-                        .status(user.getStatus())
-                        .fullname(user.getFullname())
-                        .build())
-            .toList();
-
+    List<UserDTO> dtos = adminsPage.getContent().stream().map(this::toDTO).toList();
     return new PageImpl<>(dtos, pageable, adminsPage.getTotalElements());
   }
 
-  // lấy 1 user theo id
   public Optional<UserDTO> getUserById(String id) {
-    return userRepository
-        .findById(id)
-        .map(
-            user ->
-                UserDTO.builder()
-                    .id(user.getId())
-                    .fullname(user.getFullname())
-                    .email(user.getEmail())
-                    .role(user.getRole())
-                    .status(user.getStatus())
-                    .build());
+    return userRepository.findById(id).map(this::toDTO);
   }
 
-  // tạo user
+  // Lấy thông tin cá nhân của chính tài khoản đăng nhập
+  public UserDTO getProfile(String userId) {
+    User user =
+        userRepository
+            .findById(userId)
+            .orElseThrow(() -> new EntityNotFoundException("Người dùng không tìm thấy"));
+    return toDTO(user);
+  }
+
+  // Cập nhật thông tin cá nhân (tuyệt đối không cho đổi role hoặc status)
+  public UserDTO updateProfile(String userId, UpdateProfileRequest request) {
+    if (request == null) {
+      throw new IllegalArgumentException("Thông tin cập nhật không hợp lệ");
+    }
+
+    User user =
+        userRepository
+            .findById(userId)
+            .orElseThrow(() -> new EntityNotFoundException("Người dùng không tìm thấy"));
+
+    if (request.getEmail() != null) {
+      String email = request.getEmail().trim();
+      if (!ValidationUtils.validateEmail(email) || email.length() > 100) {
+        throw new IllegalArgumentException("Email không hợp lệ");
+      }
+      if (!email.equals(user.getEmail())) {
+        if (userRepository.findByEmail(email).isPresent()) {
+          throw new IllegalArgumentException("Email này đã được sử dụng");
+        }
+        user.setEmail(email);
+      }
+    }
+
+    if (request.getFullname() != null) {
+      String fullname = request.getFullname().trim();
+      if (fullname.isEmpty()) {
+        throw new IllegalArgumentException("Họ tên không được để trống");
+      }
+      if (fullname.length() > 50) {
+        throw new IllegalArgumentException("Họ tên không được vượt quá 50 ký tự");
+      }
+      user.setFullname(fullname);
+    }
+
+    if (request.getPassword() != null && !request.getPassword().isEmpty()) {
+      if (request.getPassword().length() < 6) {
+        throw new IllegalArgumentException("Mật khẩu phải có ít nhất 6 ký tự");
+      }
+      user.setPassword(passwordEncoder.encode(request.getPassword()));
+    }
+
+    User saved = userRepository.save(user);
+    return toDTO(saved);
+  }
+
+  // Tạo user (dành cho ADMIN)
   public UserDTO createUser(UserDTO dto) {
-    if (!ValidationUtils.validateEmail(dto.getEmail())) {
+    if (dto == null || !ValidationUtils.validateEmail(dto.getEmail())) {
       throw new IllegalArgumentException("Email không hợp lệ");
     }
 
-    if (userRepository.findByEmail(dto.getEmail()).isPresent()) {
+    String email = dto.getEmail().trim();
+    if (userRepository.findByEmail(email).isPresent()) {
       throw new IllegalArgumentException("Email này đã được sử dụng");
     }
 
@@ -139,23 +176,30 @@ public class UserService {
       throw new IllegalArgumentException("Mật khẩu phải có ít nhất 6 ký tự");
     }
 
+    int roleCode = dto.getRole() != null ? dto.getRole() : UserRole.CUSTOMER.getCode();
+    if (!UserRole.isValidCode(roleCode)) {
+      throw new IllegalArgumentException("Vai trò người dùng không hợp lệ");
+    }
+
+    int status = dto.getStatus() != null ? dto.getStatus() : 1;
+    if (status != 0 && status != 1) {
+      throw new IllegalArgumentException("Trạng thái tài khoản không hợp lệ");
+    }
+
     User user =
         User.builder()
-            .email(dto.getEmail())
+            .email(email)
             .fullname(dto.getFullname())
             .password(passwordEncoder.encode(dto.getPassword()))
-            .status(dto.getStatus() != null ? dto.getStatus() : 1)
-            .role(dto.getRole() != null ? dto.getRole() : 3)
+            .status(status)
+            .role(roleCode)
             .build();
 
     User saved = userRepository.save(user);
-
-    dto.setId(saved.getId());
-    dto.setPassword(null);
-    return dto;
+    return toDTO(saved);
   }
 
-  // cập nhật user
+  // Cập nhật user (dành cho ADMIN)
   public UserDTO updateUser(String id, UserDTO userDTO) {
     return userRepository
         .findById(id)
@@ -165,16 +209,14 @@ public class UserService {
                 throw new IllegalArgumentException("Email không hợp lệ");
               }
 
-              if (!userDTO.getEmail().equals(user.getEmail())) {
-                if (userRepository.findByEmail(userDTO.getEmail()).isPresent()) {
+              String email = userDTO.getEmail().trim();
+              if (!email.equals(user.getEmail())) {
+                if (userRepository.findByEmail(email).isPresent()) {
                   throw new IllegalArgumentException("Email này đã được sử dụng");
                 }
-                user.setEmail(userDTO.getEmail());
+                user.setEmail(email);
               }
 
-              if (userDTO.getEmail() != null) {
-                user.setEmail(userDTO.getEmail());
-              }
               if (userDTO.getFullname() != null) {
                 user.setFullname(userDTO.getFullname());
               }
@@ -185,22 +227,30 @@ public class UserService {
                 user.setPassword(passwordEncoder.encode(userDTO.getPassword()));
               }
               if (userDTO.getRole() != null) {
+                if (!UserRole.isValidCode(userDTO.getRole())) {
+                  throw new IllegalArgumentException("Vai trò người dùng không hợp lệ");
+                }
                 user.setRole(userDTO.getRole());
               }
               if (userDTO.getStatus() != null) {
+                if (userDTO.getStatus() != 0 && userDTO.getStatus() != 1) {
+                  throw new IllegalArgumentException("Trạng thái tài khoản không hợp lệ");
+                }
                 user.setStatus(userDTO.getStatus());
               }
-              userRepository.save(user);
 
-              userDTO.setId(user.getId());
-              userDTO.setPassword(null);
-              return userDTO;
+              User saved = userRepository.save(user);
+              return toDTO(saved);
             })
         .orElse(null);
   }
 
-  // cập nhật status của user
+  // Cập nhật status của user (dành cho ADMIN)
   public User updateUserStatus(String id, Integer status) {
+    if (status == null || (status != 0 && status != 1)) {
+      throw new IllegalArgumentException("Trạng thái tài khoản không hợp lệ");
+    }
+
     return userRepository
         .findById(id)
         .map(
@@ -211,7 +261,7 @@ public class UserService {
         .orElseThrow(() -> new EntityNotFoundException("Người dùng không tìm thấy"));
   }
 
-  // Xóa user
+  // Xóa user (dành cho ADMIN)
   public void deleteUser(String id) {
     User user =
         userRepository
@@ -222,7 +272,6 @@ public class UserService {
       throw new IllegalStateException("Người dùng này không thể xóa vì đã mua hàng");
     }
 
-    // xóa tất cả address và cart trước
     addressRepository.deleteByUserId(user.getId());
     cartRepository.deleteByUserId(user.getId());
     userRepository.deleteById(id);

@@ -635,6 +635,22 @@ public class ProductService {
     return convertToDetailDTO(updatedProduct, currentImages);
   }
 
+  // Cập nhật tồn kho sản phẩm (dành riêng cho ADMIN và WAREHOUSE_STAFF)
+  @Transactional
+  public Product updateProductStock(String id, Integer stock) {
+    if (stock == null || stock < 0) {
+      throw new IllegalArgumentException("Số lượng tồn kho phải lớn hơn hoặc bằng 0");
+    }
+
+    Product product =
+        productRepository
+            .findById(id)
+            .orElseThrow(() -> new EntityNotFoundException("Sản phẩm không tìm thấy"));
+
+    product.setStock(stock);
+    return productRepository.save(product);
+  }
+
   // Cập nhật trạng thái sản phẩm
   @Transactional
   public Product updateProductStatus(String id, Integer status) {
