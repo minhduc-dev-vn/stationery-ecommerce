@@ -1,0 +1,24 @@
+name: stationery-t03
+services:
+  mysql-stationery:
+    image: mysql:8.0
+    ports:
+      - "127.0.0.1:${T03_MYSQL_PORT:-3308}:3306"
+    environment:
+      MYSQL_DATABASE: stationery_dev
+      MYSQL_USER: stationery
+      MYSQL_PASSWORD: ${T03_MYSQL_PASSWORD:?Set T03_MYSQL_PASSWORD in .env.t03}
+      MYSQL_ROOT_PASSWORD: ${T03_MYSQL_ROOT_PASSWORD:?Set T03_MYSQL_ROOT_PASSWORD in .env.t03}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    volumes:
+      - stationery_data:/var/lib/mysql
+      - ./db/t03/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./db/t03/02-seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" -e "SELECT id FROM product_image LIMIT 1"']
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 20s
+volumes:
+  stationery_data:

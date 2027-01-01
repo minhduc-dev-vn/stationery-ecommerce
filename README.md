@@ -2,6 +2,23 @@
 
 ![](docs/images/ui1.png)
 
+## Chạy cơ sở dữ liệu Góc Bút (T03)
+
+Từ thư mục gốc trên PowerShell, chạy lệnh sau **một lần** để tạo cấu hình local.
+
+```powershell
+if (!(Test-Path .env.t03)) { Copy-Item db/t03/local.env.example .env.t03 }
+```
+
+Điền hai mật khẩu ngẫu nhiên riêng biệt vào `T03_MYSQL_ROOT_PASSWORD` và `T03_MYSQL_PASSWORD` trong `.env.t03`. Giữ file này cùng volume trên máy. Khởi động MySQL bằng Docker Compose:
+
+```sh
+docker compose --env-file .env.t03 -f compose.t03.yml up -d --wait
+docker compose --env-file .env.t03 -f compose.t03.yml exec mysql-stationery mysql --default-character-set=utf8mb4 -u stationery -p stationery_dev
+```
+
+Nhập `T03_MYSQL_PASSWORD` khi MySQL hỏi. T03 nghe tại `127.0.0.1:3308`, dùng volume `stationery-t03_stationery_data`. Lần khởi tạo đầu tiên tự nạp schema và 12 sản phẩm. Để dừng, dùng `docker compose --env-file .env.t03 -f compose.t03.yml stop`; chạy lại lệnh `up` để mở. Website Spring Boot/React ở T01 tiếp tục dùng `bookstore_dev` trên stack riêng. Xem [bảng dữ liệu, tài khoản demo và cách nghiệm thu T03](docs/T03.md).
+
 ## Chạy bản gốc trên máy (T01)
 
 Nhánh `develop` chạy cửa hàng sách Fahasa. Các phần thiết kế và báo cáo bên dưới là tài liệu của dự án gốc.
