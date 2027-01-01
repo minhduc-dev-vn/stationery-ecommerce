@@ -7,9 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.bookstore.backend.entities.*;
 import com.bookstore.backend.repository.*;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.transaction.Transactional;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,39 +27,32 @@ class CartIntegrationTest {
 
   @Autowired private MockMvc mockMvc;
   @Autowired private UserRepository userRepository;
-  @Autowired private AuthorRepository authorRepository;
-  @Autowired private PublisherRepository publisherRepository;
+  @Autowired private BrandRepository brandRepository;
   @Autowired private CategoryRepository categoryRepository;
-  @Autowired private BookRepository bookRepository;
+  @Autowired private ProductRepository productRepository;
   @Autowired private CartRepository cartRepository;
   @Autowired private OrderDetailRepository orderDetailRepository;
-  @Autowired private ImageBookRepository imageBookRepository;
+  @Autowired private ProductImageRepository productImageRepository;
   @Autowired private CartItemRepository cartItemRepository;
-  @Autowired private ObjectMapper mapper;
 
   private User user;
-  private Book book;
+  private Product product;
   private Cart cart;
   private CartItem item;
+  private Category category;
+  private Brand brand;
 
   @BeforeEach
   void setup() {
-
     cartItemRepository.deleteAll();
     cartRepository.deleteAll();
-
-    imageBookRepository.deleteAll();
+    productImageRepository.deleteAll();
     orderDetailRepository.deleteAll();
-
-    bookRepository.deleteAll();
-
+    productRepository.deleteAll();
     categoryRepository.deleteAll();
-    authorRepository.deleteAll();
-    publisherRepository.deleteAll();
-
+    brandRepository.deleteAll();
     userRepository.deleteAll();
 
-    // tạo mới dữ liệu hợp lệ
     user =
         userRepository.save(
             User.builder()
@@ -72,77 +63,65 @@ class CartIntegrationTest {
                 .status(1)
                 .build());
 
-    Author author =
-        authorRepository.save(Author.builder().fullname("Author A").slug("author-a").build());
+    brand = brandRepository.save(Brand.builder().name("Nét Mực").slug("net-muc").build());
 
-    Publisher publisher =
-        publisherRepository.save(
-            Publisher.builder().name("Publisher A").slug("publisher-a").build());
-
-    Category category =
+    category =
         categoryRepository.save(
-            Category.builder().name("Category A").slug("category-a").status(1).build());
+            Category.builder().name("Bút viết").slug("but-viet").status(1).build());
 
-    book =
-        bookRepository.save(
-            Book.builder()
-                .title("Book A")
-                .slug("book-a")
+    product =
+        productRepository.save(
+            Product.builder()
+                .name("Bút gel xanh 0,5 mm")
+                .slug("but-gel-xanh-0-5-mm")
+                .saleUnit("cây")
+                .specification("1 bút bấm, mực xanh")
                 .description("desc")
-                .publicationDate(LocalDate.of(2025, 1, 1))
-                .numberOfPages(100)
-                .weight(0.5)
-                .width(10.0)
-                .length(20.0)
-                .thickness(1.0)
                 .status(1)
-                .price(100.0)
-                .discount(10.0)
+                .price(10000L)
+                .discount(1000L)
                 .stock(20)
-                .author(author)
-                .publisher(publisher)
+                .brand(brand)
                 .category(category)
                 .build());
 
     cart = cartRepository.save(Cart.builder().user(user).createdAt(LocalDateTime.now()).build());
-
-    item = cartItemRepository.save(CartItem.builder().cart(cart).book(book).quantity(3).build());
+    item =
+        cartItemRepository.save(CartItem.builder().cart(cart).product(product).quantity(3).build());
   }
 
-  // Thêm sản phẩm
   @Test
   void addItemToCart_shouldIncreaseQuantity() throws Exception {
     mockMvc
         .perform(
             post("/api/cart")
                 .param("userId", user.getId())
-                .param("bookId", book.getId())
+                .param("productId", product.getId())
                 .param("quantity", "2")
                 .with(csrf()))
         .andExpect(status().isOk());
 
     CartItem updated =
-        cartItemRepository.findByCartIdAndBookId(cart.getId(), book.getId()).orElseThrow();
+        cartItemRepository.findByCartIdAndProductId(cart.getId(), product.getId()).orElseThrow();
 
     assertThat(updated.getQuantity()).isEqualTo(5);
   }
 
   @Test
   void addItemToCart_shouldCreateCartItemWhenNotExists() throws Exception {
-    // xóa item cũ
     cartItemRepository.deleteAll();
 
     mockMvc
         .perform(
             post("/api/cart")
                 .param("userId", user.getId())
-                .param("bookId", book.getId())
+                .param("productId", product.getId())
                 .param("quantity", "4")
                 .with(csrf()))
         .andExpect(status().isOk());
 
     CartItem created =
-        cartItemRepository.findByCartIdAndBookId(cart.getId(), book.getId()).orElseThrow();
+        cartItemRepository.findByCartIdAndProductId(cart.getId(), product.getId()).orElseThrow();
 
     assertThat(created.getQuantity()).isEqualTo(4);
   }
@@ -152,25 +131,55 @@ class CartIntegrationTest {
     item.setQuantity(14);
     cartItemRepository.save(item);
 
-    book.setStock(999);
-    bookRepository.save(book);
+    product.setStock(999);
+    productRepository.save(product);
 
     mockMvc
         .perform(
             post("/api/cart")
                 .param("userId", user.getId())
-                .param("bookId", book.getId())
-                .param("quantity", "10") // 14 + 10 = 24 → capped to 15
+                .param("productId", product.getId())
+                .param("quantity", "10")
                 .with(csrf()))
         .andExpect(status().isOk());
 
     CartItem updated =
-        cartItemRepository.findByCartIdAndBookId(cart.getId(), book.getId()).orElseThrow();
+        cartItemRepository.findByCartIdAndProductId(cart.getId(), product.getId()).orElseThrow();
 
     assertThat(updated.getQuantity()).isEqualTo(15);
   }
 
-  // Cập nhật sản phẩm
+  @Test
+  void addItemToCart_outOfStockOrHidden_shouldReturn409() throws Exception {
+    Product outOfStock =
+        productRepository.save(
+            Product.builder()
+                .name("Kéo văn phòng 17 cm")
+                .slug("keo-van-phong-17-cm")
+                .saleUnit("cái")
+                .specification("Lưỡi thép, tay cầm nhựa")
+                .description("desc")
+                .status(1)
+                .price(28000L)
+                .discount(0L)
+                .stock(0)
+                .brand(brand)
+                .category(category)
+                .build());
+
+    mockMvc
+        .perform(
+            post("/api/cart")
+                .param("userId", user.getId())
+                .param("productId", outOfStock.getId())
+                .param("quantity", "1")
+                .with(csrf()))
+        .andExpect(status().isConflict());
+
+    assertThat(cartItemRepository.findByCartIdAndProductId(cart.getId(), outOfStock.getId()))
+        .isEmpty();
+  }
+
   @Test
   void updateCartItemQuantity_shouldUpdateQuantity() throws Exception {
     mockMvc
@@ -190,7 +199,6 @@ class CartIntegrationTest {
     assertThat(cartItemRepository.findById(item.getId())).isEmpty();
   }
 
-  // Xóa sản phẩm
   @Test
   void removeItemFromCart_shouldDeleteItem() throws Exception {
     mockMvc

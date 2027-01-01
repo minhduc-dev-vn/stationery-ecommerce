@@ -2,14 +2,12 @@ package com.bookstore.backend.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.bookstore.backend.entities.Author;
-import com.bookstore.backend.entities.Book;
+import com.bookstore.backend.entities.Brand;
 import com.bookstore.backend.entities.Cart;
 import com.bookstore.backend.entities.CartItem;
 import com.bookstore.backend.entities.Category;
-import com.bookstore.backend.entities.Publisher;
+import com.bookstore.backend.entities.Product;
 import com.bookstore.backend.entities.User;
-import java.time.LocalDate;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,27 +20,20 @@ import org.springframework.test.context.ActiveProfiles;
 class CartItemRepositoryTest {
 
   @Autowired private CartItemRepository cartItemRepository;
-
   @Autowired private CartRepository cartRepository;
-
   @Autowired private UserRepository userRepository;
-
-  @Autowired private BookRepository bookRepository;
-
+  @Autowired private ProductRepository productRepository;
   @Autowired private CategoryRepository categoryRepository;
+  @Autowired private BrandRepository brandRepository;
 
-  @Autowired private AuthorRepository authorRepository;
-
-  @Autowired private PublisherRepository publisherRepository;
-
-  private User user;
   private Cart cart;
-  private Book book;
+  private Product product;
+  private Category category;
+  private Brand brand;
 
   @BeforeEach
   void setup() {
-    // Tạo User
-    user =
+    User user =
         userRepository.save(
             User.builder()
                 .email("test@gmail.com")
@@ -52,93 +43,71 @@ class CartItemRepositoryTest {
                 .status(1)
                 .build());
 
-    // Tạo Cart
     cart = cartRepository.save(Cart.builder().user(user).build());
 
-    // Tạo Category
-    Category category =
+    category =
         categoryRepository.save(
-            Category.builder().name("Fiction").slug("fiction").status(1).build());
+            Category.builder().name("Bút viết").slug("but-viet").status(1).build());
 
-    // Tạo Author
-    Author author =
-        authorRepository.save(Author.builder().fullname("Author A").slug("author-a").build());
+    brand = brandRepository.save(Brand.builder().name("Nét Mực").slug("net-muc").build());
 
-    // Tạo Publisher
-    Publisher publisher =
-        publisherRepository.save(
-            Publisher.builder().name("Publisher A").slug("publisher-a").build());
-
-    // Tạo Book
-    book =
-        bookRepository.save(
-            Book.builder()
-                .title("Book A")
-                .slug("book-a")
-                .price(100.0)
-                .discount(0.0)
-                .description("Description")
-                .publicationDate(LocalDate.of(2024, 5, 1))
-                .numberOfPages(120)
-                .weight(200.0)
-                .width(10.0)
-                .length(20.0)
-                .thickness(2.0)
+    product =
+        productRepository.save(
+            Product.builder()
+                .name("Bút gel xanh 0,5 mm")
+                .slug("but-gel-xanh-0-5-mm")
+                .saleUnit("cây")
+                .specification("1 bút bấm, mực xanh")
+                .description("Mô tả")
+                .price(10000L)
+                .discount(1000L)
                 .status(1)
                 .stock(50)
                 .category(category)
-                .author(author)
-                .publisher(publisher)
+                .brand(brand)
                 .build());
 
-    // Tạo CartItem
-    cartItemRepository.save(CartItem.builder().cart(cart).book(book).quantity(2).build());
+    cartItemRepository.save(CartItem.builder().cart(cart).product(product).quantity(2).build());
   }
 
   @Test
-  void existsByBook_shouldReturnTrue() {
-    boolean exists = cartItemRepository.existsByBook(book);
-    assertThat(exists).isTrue();
+  void existsByProduct_shouldReturnTrue() {
+    assertThat(cartItemRepository.existsByProduct(product)).isTrue();
   }
 
   @Test
-  void existsByBook_shouldReturnFalse_ifBookNotInCart() {
-    Book otherBook =
-        bookRepository.save(
-            Book.builder()
-                .title("Book B")
-                .slug("book-b")
-                .price(150.0)
-                .discount(10.0)
-                .description("Desc")
-                .publicationDate(LocalDate.of(2025, 2, 1))
-                .numberOfPages(150)
-                .weight(250.0)
-                .width(12.0)
-                .length(22.0)
-                .thickness(3.0)
+  void existsByProduct_shouldReturnFalse_ifProductNotInCart() {
+    Product otherProduct =
+        productRepository.save(
+            Product.builder()
+                .name("Bút chì gỗ HB")
+                .slug("but-chi-go-hb")
+                .saleUnit("cây")
+                .specification("1 bút, ruột HB")
+                .description("Mô tả")
+                .price(5000L)
+                .discount(0L)
                 .status(1)
                 .stock(30)
-                .category(categoryRepository.findAll().get(0))
-                .author(authorRepository.findAll().get(0))
-                .publisher(publisherRepository.findAll().get(0))
+                .category(category)
+                .brand(brand)
                 .build());
 
-    boolean exists = cartItemRepository.existsByBook(otherBook);
-    assertThat(exists).isFalse();
+    assertThat(cartItemRepository.existsByProduct(otherProduct)).isFalse();
   }
 
   @Test
-  void findByCartIdAndBookId_shouldReturnCartItem() {
-    Optional<CartItem> found = cartItemRepository.findByCartIdAndBookId(cart.getId(), book.getId());
+  void findByCartIdAndProductId_shouldReturnCartItem() {
+    Optional<CartItem> found =
+        cartItemRepository.findByCartIdAndProductId(cart.getId(), product.getId());
 
     assertThat(found).isPresent();
     assertThat(found.get().getQuantity()).isEqualTo(2);
   }
 
   @Test
-  void findByCartIdAndBookId_shouldReturnEmpty_whenWrongIds() {
-    Optional<CartItem> notFound = cartItemRepository.findByCartIdAndBookId("wrong", "wrong");
+  void findByCartIdAndProductId_shouldReturnEmpty_whenWrongIds() {
+    Optional<CartItem> notFound = cartItemRepository.findByCartIdAndProductId("wrong", "wrong");
 
     assertThat(notFound).isNotPresent();
   }

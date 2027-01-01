@@ -42,13 +42,13 @@ class CartControllerTest {
   @WithMockUser
   void addItemToCart_shouldReturnOk() throws Exception {
 
-    Mockito.doNothing().when(cartService).addItemToCart("u1", "b1", 2);
+    Mockito.doNothing().when(cartService).addItemToCart("u1", "p1", 2);
 
     mockMvc
         .perform(
             post("/api/cart")
                 .param("userId", "u1")
-                .param("bookId", "b1")
+                .param("productId", "p1")
                 .param("quantity", "2")
                 .with(csrf()))
         .andExpect(status().isOk());

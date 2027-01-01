@@ -46,7 +46,7 @@ class PaymentServiceTest {
             .id("pay1")
             .order(order)
             .paymethod("momo")
-            .amount(100.0)
+            .amount(100000L)
             .transactionId("tx123")
             .status(1)
             .createdAt(LocalDateTime.now())

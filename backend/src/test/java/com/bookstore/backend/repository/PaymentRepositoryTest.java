@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 
 @DataJpaTest
@@ -20,13 +21,9 @@ class PaymentRepositoryTest {
   @Autowired private OrderRepository orderRepository;
   @Autowired private UserRepository userRepository;
 
-  private User user;
-  private Order order1;
-  private Order order2;
-
   @BeforeEach
   void setup() {
-    user =
+    User user =
         userRepository.save(
             User.builder()
                 .email("test@gmail.com")
@@ -36,34 +33,34 @@ class PaymentRepositoryTest {
                 .status(1)
                 .build());
 
-    order1 =
+    Order order1 =
         orderRepository.save(
             Order.builder()
                 .orderCode("ORD001")
                 .fullname("User A")
-                .phone("111")
+                .phone("0901111111")
                 .speaddress("Addr")
                 .city("City")
                 .ward("Ward")
-                .paymethod("COD")
+                .paymethod("momo")
                 .status(1)
-                .total(100.0)
+                .total(98000L)
                 .user(user)
                 .createdAt(LocalDateTime.now())
                 .build());
 
-    order2 =
+    Order order2 =
         orderRepository.save(
             Order.builder()
                 .orderCode("TEST002")
                 .fullname("User B")
-                .phone("222")
+                .phone("0902222222")
                 .speaddress("Addr")
                 .city("City")
                 .ward("Ward")
-                .paymethod("COD")
+                .paymethod("cod")
                 .status(1)
-                .total(200.0)
+                .total(150000L)
                 .user(user)
                 .createdAt(LocalDateTime.now())
                 .build());
@@ -71,8 +68,8 @@ class PaymentRepositoryTest {
     paymentRepository.save(
         Payment.builder()
             .order(order1)
-            .paymethod("MOMO")
-            .amount(100.0)
+            .paymethod("momo")
+            .amount(98000L)
             .transactionId("TXN1")
             .status(1)
             .build());
@@ -80,8 +77,8 @@ class PaymentRepositoryTest {
     paymentRepository.save(
         Payment.builder()
             .order(order1)
-            .paymethod("MOMO")
-            .amount(150.0)
+            .paymethod("momo")
+            .amount(98000L)
             .transactionId("TXN2")
             .status(0)
             .build());
@@ -89,8 +86,8 @@ class PaymentRepositoryTest {
     paymentRepository.save(
         Payment.builder()
             .order(order2)
-            .paymethod("VNPAY")
-            .amount(999.0)
+            .paymethod("cod")
+            .amount(150000L)
             .transactionId("TXN3")
             .status(1)
             .build());
@@ -99,16 +96,14 @@ class PaymentRepositoryTest {
   @Test
   void findByOrderCodeContainingIgnoreCase_shouldReturnCorrectPayments() {
     var result =
-        paymentRepository.findByOrder_OrderCodeContainingIgnoreCase(
-            "ord", org.springframework.data.domain.PageRequest.of(0, 10));
+        paymentRepository.findByOrder_OrderCodeContainingIgnoreCase("ord", PageRequest.of(0, 10));
 
     assertThat(result.getTotalElements()).isEqualTo(2);
   }
 
   @Test
   void findByStatus_shouldReturnCorrectPayments() {
-    var result =
-        paymentRepository.findByStatus(1, org.springframework.data.domain.PageRequest.of(0, 10));
+    var result = paymentRepository.findByStatus(1, PageRequest.of(0, 10));
 
     assertThat(result.getTotalElements()).isEqualTo(2);
   }
@@ -117,7 +112,7 @@ class PaymentRepositoryTest {
   void findByOrderCodeAndStatus_shouldReturnCorrectPayments() {
     var result =
         paymentRepository.findByOrder_OrderCodeContainingIgnoreCaseAndStatus(
-            "ord", 1, org.springframework.data.domain.PageRequest.of(0, 10));
+            "ord", 1, PageRequest.of(0, 10));
 
     assertThat(result.getTotalElements()).isEqualTo(1);
   }

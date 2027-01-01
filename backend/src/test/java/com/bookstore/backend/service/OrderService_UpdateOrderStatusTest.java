@@ -10,15 +10,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.bookstore.backend.dto.OrderDTO;
-import com.bookstore.backend.entities.Book;
 import com.bookstore.backend.entities.Order;
 import com.bookstore.backend.entities.OrderDetail;
 import com.bookstore.backend.entities.Payment;
+import com.bookstore.backend.entities.Product;
 import com.bookstore.backend.entities.User;
-import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CartRepository;
 import com.bookstore.backend.repository.OrderRepository;
 import com.bookstore.backend.repository.PaymentRepository;
+import com.bookstore.backend.repository.ProductRepository;
 import com.bookstore.backend.repository.UserRepository;
 import jakarta.persistence.EntityNotFoundException;
 import java.util.List;
@@ -38,7 +38,7 @@ class OrderService_UpdateOrderStatusTest {
 
   @Mock private OrderRepository orderRepository;
   @Mock private UserRepository userRepository;
-  @Mock private BookRepository bookRepository;
+  @Mock private ProductRepository productRepository;
   @Mock private CartRepository cartRepository;
   @Mock private PaymentRepository paymentRepository;
   @Mock private MomoService momoService;
@@ -46,26 +46,40 @@ class OrderService_UpdateOrderStatusTest {
   @InjectMocks private OrderService orderService;
 
   private Order order;
-  private Book book;
-  private OrderDetail detail;
+  private Product product;
   private Payment payment;
 
   @BeforeEach
   void setup() {
+    product =
+        Product.builder()
+            .id("p1")
+            .name("Giấy in A4 80 gsm")
+            .saleUnit("ram")
+            .specification("A4, 80 g/m², 500 tờ/ram")
+            .stock(10)
+            .build();
 
-    book = Book.builder().id("b1").title("Java Book").stock(10).build();
-
-    detail =
-        OrderDetail.builder().id("d1").book(book).quantity(3).price(100.0).discount(0.0).build();
+    OrderDetail detail =
+        OrderDetail.builder()
+            .id("d1")
+            .product(product)
+            .productName(product.getName())
+            .saleUnit(product.getSaleUnit())
+            .specification(product.getSpecification())
+            .quantity(3)
+            .price(80000L)
+            .discount(0L)
+            .build();
 
     order =
         Order.builder()
             .id("o1")
             .orderCode("ORD123")
-            .status(1) // đang xử lý
+            .status(1)
             .user(User.builder().id("u1").build())
             .items(List.of(detail))
-            .total(300.0)
+            .total(240000L)
             .build();
 
     payment =
@@ -75,30 +89,26 @@ class OrderService_UpdateOrderStatusTest {
             .paymethod("momo")
             .transactionId("tx123")
             .status(1)
-            .amount(300.0)
+            .amount(240000L)
             .build();
   }
 
-  // Đơn hàng không tìm thấy
   @Test
   void testUpdateOrderStatus_OrderNotFound() {
-
     when(orderRepository.findById("o1")).thenReturn(Optional.empty());
 
     assertThrows(EntityNotFoundException.class, () -> orderService.updateOrderStatus("o1", 3));
   }
 
-  // Trạng thái không hoàn tiền — chỉ được phép cập nhật trạng thái
   @Test
   void testUpdateOrderStatus_NormalFlow_NoRefund_NoStockChange() {
-
     when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
     when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
     OrderDTO result = orderService.updateOrderStatus("o1", 2);
 
     assertEquals(2, result.getStatus());
-    assertEquals(10, book.getStock()); // stock không thay đổi
+    assertEquals(10, product.getStock());
 
     try {
       verify(momoService, never()).refundPayment(anyMap());
@@ -107,34 +117,24 @@ class OrderService_UpdateOrderStatusTest {
     }
   }
 
-  // Cập nhật đơn hàng thành status 4 hoặc 5 và đơn hàng thanh toán bằng Momo thì
-  // hoàn tiền Momo và trả lại số lượng hiện có
   @Test
   void testUpdateOrderStatus_RefundAndReturnStock() throws Exception {
-
     order.setPaymethod("momo");
 
     when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
     when(paymentRepository.findFirstByOrder_OrderCode("ORD123")).thenReturn(Optional.of(payment));
     when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
-    // mock momo refund
     Mockito.doNothing().when(momoService).refundPayment(any());
 
     OrderDTO result = orderService.updateOrderStatus("o1", 4);
 
-    // stock: 10 + 3 = 13
-    assertEquals(13, book.getStock());
-
+    assertEquals(13, product.getStock());
     verify(momoService).refundPayment(anyMap());
     assertEquals(4, result.getStatus());
   }
 
-  // Phương thức thanh toán không phải Momo thì chỉ trả lại số lượng hiện có,
-  // không hoàn tiền
   @Test
   void testUpdateOrderStatus_ReturnStock_NoRefundWhenNotMomo() {
-
     order.setPaymethod("cod");
 
     when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
@@ -142,7 +142,7 @@ class OrderService_UpdateOrderStatusTest {
 
     orderService.updateOrderStatus("o1", 5);
 
-    assertEquals(13, book.getStock());
+    assertEquals(13, product.getStock());
     try {
       verify(momoService, never()).refundPayment(any());
     } catch (Exception e) {
@@ -150,15 +150,27 @@ class OrderService_UpdateOrderStatusTest {
     }
   }
 
-  // Hoàn tiền Momo thất bại thông báo lỗi
+  @Test
+  void testUpdateOrderStatus_UnpaidOrderCancel_DoesNotRestock() {
+    order.setStatus(-1);
+    order.setPaymethod("momo");
+
+    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
+    when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+    OrderDTO result = orderService.updateOrderStatus("o1", 4);
+
+    assertEquals(4, result.getStatus());
+    assertEquals(10, product.getStock());
+    verify(productRepository, never()).save(any());
+  }
+
   @Test
   void testUpdateOrderStatus_RefundFails_ThrowsException() throws Exception {
-
     order.setPaymethod("momo");
 
     when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
     when(paymentRepository.findFirstByOrder_OrderCode("ORD123")).thenReturn(Optional.of(payment));
-
     doThrow(new RuntimeException("Refund failed")).when(momoService).refundPayment(anyMap());
 
     assertThrows(RuntimeException.class, () -> orderService.updateOrderStatus("o1", 4));

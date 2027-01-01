@@ -40,7 +40,7 @@ class MomoControllerTest {
         OrderDTO.builder()
             .orderCode("ORD123")
             .fullname("Nguyen Van A")
-            .total(150000d)
+            .total(150000L)
             .createdAt(LocalDateTime.now())
             .build();
 

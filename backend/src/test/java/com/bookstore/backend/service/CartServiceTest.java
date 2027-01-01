@@ -4,21 +4,21 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.bookstore.backend.dto.CartDTO;
-import com.bookstore.backend.entities.Book;
 import com.bookstore.backend.entities.Cart;
 import com.bookstore.backend.entities.CartItem;
-import com.bookstore.backend.entities.ImageBook;
+import com.bookstore.backend.entities.Product;
+import com.bookstore.backend.entities.ProductImage;
 import com.bookstore.backend.entities.User;
-import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CartItemRepository;
 import com.bookstore.backend.repository.CartRepository;
+import com.bookstore.backend.repository.ProductRepository;
 import com.bookstore.backend.repository.UserRepository;
 import jakarta.persistence.EntityNotFoundException;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,13 +37,13 @@ class CartServiceTest {
 
   @Mock private CartRepository cartRepository;
   @Mock private CartItemRepository cartItemRepository;
-  @Mock private BookRepository bookRepository;
+  @Mock private ProductRepository productRepository;
   @Mock private UserRepository userRepository;
 
   @InjectMocks private CartService cartService;
 
   private User user;
-  private Book book;
+  private Product product;
   private Cart cart;
   private CartItem item;
 
@@ -51,28 +51,32 @@ class CartServiceTest {
   void setup() {
     user = User.builder().id("u1").email("a@gmail.com").build();
 
-    book =
-        Book.builder()
-            .id("b1")
-            .title("Book A")
-            .slug("book-a")
-            .price(100.0)
-            .discount(10.0)
+    product =
+        Product.builder()
+            .id("p1")
+            .name("Bút gel xanh 0,5 mm")
+            .slug("but-gel-xanh-0-5-mm")
+            .saleUnit("cây")
+            .specification("1 bút bấm, mực xanh")
+            .price(10000L)
+            .discount(1000L)
             .stock(20)
-            .publicationDate(LocalDate.of(2024, 1, 1))
+            .status(1)
             .images(
                 List.of(
-                    ImageBook.builder()
-                        .image("img1")
+                    ProductImage.builder()
+                        .id("img1")
+                        .image("/uploads/products/p1/img1.webp")
                         .createdAt(LocalDateTime.now().minusDays(2))
                         .build(),
-                    ImageBook.builder()
-                        .image("img2")
+                    ProductImage.builder()
+                        .id("img2")
+                        .image("/uploads/products/p1/img2.webp")
                         .createdAt(LocalDateTime.now().minusDays(1))
                         .build()))
             .build();
 
-    item = CartItem.builder().id("ci1").book(book).quantity(3).build();
+    item = CartItem.builder().id("ci1").product(product).quantity(3).build();
 
     cart =
         Cart.builder()
@@ -85,7 +89,6 @@ class CartServiceTest {
     item.setCart(cart);
   }
 
-  // Lấy giỏ hàng của khách hàng
   @Test
   void testGetCartByUserId_Success() {
     when(cartRepository.findByUserId("u1")).thenReturn(Optional.of(cart));
@@ -94,7 +97,10 @@ class CartServiceTest {
 
     assertEquals("c1", result.getId());
     assertEquals(1, result.getItems().size());
-    assertEquals("b1", result.getItems().get(0).getBookId());
+    assertEquals("p1", result.getItems().get(0).getProductId());
+    assertEquals("Bút gel xanh 0,5 mm", result.getItems().get(0).getName());
+    assertEquals("cây", result.getItems().get(0).getSaleUnit());
+    assertEquals("1 bút bấm, mực xanh", result.getItems().get(0).getSpecification());
 
     verify(cartRepository).findByUserId("u1");
   }
@@ -105,32 +111,51 @@ class CartServiceTest {
     assertThrows(EntityNotFoundException.class, () -> cartService.getCartByUserId("u404"));
   }
 
-  // Thêm sản phẩm vào giỏ hàng
   @Test
   void testAddItemToCart_UserNotFound() {
     when(userRepository.findById("u1")).thenReturn(Optional.empty());
-    assertThrows(EntityNotFoundException.class, () -> cartService.addItemToCart("u1", "b1", 2));
+    assertThrows(EntityNotFoundException.class, () -> cartService.addItemToCart("u1", "p1", 2));
   }
 
   @Test
-  void testAddItemToCart_BookNotFound() {
+  void testAddItemToCart_ProductNotFound() {
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(bookRepository.findById("b1")).thenReturn(Optional.empty());
-    assertThrows(EntityNotFoundException.class, () -> cartService.addItemToCart("u1", "b1", 2));
+    when(productRepository.findById("p1")).thenReturn(Optional.empty());
+    assertThrows(EntityNotFoundException.class, () -> cartService.addItemToCart("u1", "p1", 2));
   }
 
   @Test
   void testAddItemToCart_InvalidQuantity() {
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(bookRepository.findById("b1")).thenReturn(Optional.of(book));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
 
-    assertThrows(IllegalArgumentException.class, () -> cartService.addItemToCart("u1", "b1", 0));
+    assertThrows(IllegalArgumentException.class, () -> cartService.addItemToCart("u1", "p1", 0));
+  }
+
+  @Test
+  void testAddItemToCart_HiddenProductRejected() {
+    product.setStatus(0);
+    when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
+
+    assertThrows(IllegalStateException.class, () -> cartService.addItemToCart("u1", "p1", 1));
+    verify(cartItemRepository, never()).save(any());
+  }
+
+  @Test
+  void testAddItemToCart_OutOfStockRejected() {
+    product.setStock(0);
+    when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
+
+    assertThrows(IllegalStateException.class, () -> cartService.addItemToCart("u1", "p1", 1));
+    verify(cartItemRepository, never()).save(any());
   }
 
   @Test
   void testAddItemToCart_CreateNewCart() {
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(bookRepository.findById("b1")).thenReturn(Optional.of(book));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
     when(cartRepository.findByUserId("u1")).thenReturn(Optional.empty());
     when(cartRepository.save(any(Cart.class)))
         .thenAnswer(
@@ -140,29 +165,29 @@ class CartServiceTest {
               return c;
             });
 
-    assertDoesNotThrow(() -> cartService.addItemToCart("u1", "b1", 2));
+    assertDoesNotThrow(() -> cartService.addItemToCart("u1", "p1", 2));
     verify(cartItemRepository).save(any());
   }
 
   @Test
   void testAddItemToCart_AddNewItem() {
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(bookRepository.findById("b1")).thenReturn(Optional.of(book));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
     when(cartRepository.findByUserId("u1")).thenReturn(Optional.of(cart));
-    when(cartItemRepository.findByCartIdAndBookId("c1", "b1")).thenReturn(Optional.empty());
+    when(cartItemRepository.findByCartIdAndProductId("c1", "p1")).thenReturn(Optional.empty());
 
-    assertDoesNotThrow(() -> cartService.addItemToCart("u1", "b1", 5));
+    assertDoesNotThrow(() -> cartService.addItemToCart("u1", "p1", 5));
     verify(cartItemRepository).save(any());
   }
 
   @Test
   void testAddItemToCart_UpdateExistingItem() {
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(bookRepository.findById("b1")).thenReturn(Optional.of(book));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
     when(cartRepository.findByUserId("u1")).thenReturn(Optional.of(cart));
-    when(cartItemRepository.findByCartIdAndBookId("c1", "b1")).thenReturn(Optional.of(item));
+    when(cartItemRepository.findByCartIdAndProductId("c1", "p1")).thenReturn(Optional.of(item));
 
-    assertDoesNotThrow(() -> cartService.addItemToCart("u1", "b1", 2));
+    assertDoesNotThrow(() -> cartService.addItemToCart("u1", "p1", 2));
     verify(cartItemRepository).save(any());
     assertEquals(5, item.getQuantity());
   }
@@ -170,29 +195,28 @@ class CartServiceTest {
   @Test
   void testAddItemToCart_ExceedStock() {
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(bookRepository.findById("b1")).thenReturn(Optional.of(book));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
     when(cartRepository.findByUserId("u1")).thenReturn(Optional.of(cart));
-    when(cartItemRepository.findByCartIdAndBookId("c1", "b1")).thenReturn(Optional.of(item));
+    when(cartItemRepository.findByCartIdAndProductId("c1", "p1")).thenReturn(Optional.of(item));
 
     item.setQuantity(19);
-    assertThrows(IllegalStateException.class, () -> cartService.addItemToCart("u1", "b1", 5));
+    assertThrows(IllegalStateException.class, () -> cartService.addItemToCart("u1", "p1", 5));
   }
 
   @Test
   void testAddItemToCart_ExceedMaxLimit() {
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(bookRepository.findById("b1")).thenReturn(Optional.of(book));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
     when(cartRepository.findByUserId("u1")).thenReturn(Optional.of(cart));
-    when(cartItemRepository.findByCartIdAndBookId("c1", "b1")).thenReturn(Optional.of(item));
+    when(cartItemRepository.findByCartIdAndProductId("c1", "p1")).thenReturn(Optional.of(item));
 
-    item.setQuantity(10); // ⬅ quantity ban đầu
-    book.setStock(20); // ⬅ đảm bảo không bị vượt stock
+    item.setQuantity(10);
+    product.setStock(20);
 
-    assertDoesNotThrow(() -> cartService.addItemToCart("u1", "b1", 10));
-    assertEquals(15, item.getQuantity()); // max limit
+    assertDoesNotThrow(() -> cartService.addItemToCart("u1", "p1", 10));
+    assertEquals(15, item.getQuantity());
   }
 
-  // Cập nhật giỏ hàng
   @Test
   void testUpdateItem_NotFound() {
     when(cartItemRepository.findById("ci404")).thenReturn(Optional.empty());
@@ -208,9 +232,18 @@ class CartServiceTest {
   }
 
   @Test
+  void testUpdateItem_OutOfStockRejected() {
+    product.setStock(0);
+    when(cartItemRepository.findById("ci1")).thenReturn(Optional.of(item));
+
+    assertThrows(IllegalStateException.class, () -> cartService.updateCartItemQuantity("ci1", 2));
+    verify(cartItemRepository, never()).save(any());
+  }
+
+  @Test
   void testUpdateItem_ExceedStock() {
     when(cartItemRepository.findById("ci1")).thenReturn(Optional.of(item));
-    item.getBook().setStock(5);
+    item.getProduct().setStock(5);
 
     assertDoesNotThrow(() -> cartService.updateCartItemQuantity("ci1", 10));
     assertEquals(5, item.getQuantity());
@@ -232,7 +265,6 @@ class CartServiceTest {
     verify(cartItemRepository).save(item);
   }
 
-  // Xóa sản phẩm khỏi giỏ hàng
   @Test
   void testRemoveItem_NotFound() {
     when(cartItemRepository.findById("ci404")).thenReturn(Optional.empty());

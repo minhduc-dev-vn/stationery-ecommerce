@@ -7,6 +7,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.bookstore.backend.dto.CreateOrderItemRequest;
+import com.bookstore.backend.dto.CreateOrderRequest;
 import com.bookstore.backend.dto.OrderDTO;
 import com.bookstore.backend.service.OrderService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -36,6 +38,7 @@ class OrderControllerTest {
   @MockBean private OrderService orderService;
 
   private OrderDTO orderDTO;
+  private CreateOrderRequest createOrderRequest;
 
   @BeforeEach
   void setUp() {
@@ -48,16 +51,26 @@ class OrderControllerTest {
             .speaddress("123 Nguyễn Trãi")
             .city("Hà Nội")
             .ward("Đống Đa")
-            .paymethod("MOMO")
+            .paymethod("cod")
             .status(0)
-            .total(150000d)
+            .total(98000L)
             .accountEmail("test@gmail.com")
             .createdAt(LocalDateTime.now())
             .items(List.of())
             .build();
+
+    createOrderRequest =
+        CreateOrderRequest.builder()
+            .fullname("Nguyễn Văn A")
+            .phone("0901234567")
+            .speaddress("123 Nguyễn Trãi")
+            .city("Hà Nội")
+            .ward("Đống Đa")
+            .paymethod("cod")
+            .items(List.of(CreateOrderItemRequest.builder().productId("p1").quantity(2).build()))
+            .build();
   }
 
-  // lấy tất cả đơn hàng
   @Test
   @WithMockUser
   void getAllOrders_shouldReturnOrders() throws Exception {
@@ -83,11 +96,9 @@ class OrderControllerTest {
         .andExpect(jsonPath("$.totalByStatus[\"0\"]").value(5));
   }
 
-  // lấy đơn hàng theo id
   @Test
   @WithMockUser
   void getOrderById_shouldReturnOrder() throws Exception {
-
     Mockito.when(orderService.getOrderById("o1")).thenReturn(orderDTO);
 
     mockMvc
@@ -99,9 +110,7 @@ class OrderControllerTest {
   @Test
   @WithMockUser
   void updateOrderStatus_shouldUpdateStatus() throws Exception {
-
     orderDTO.setStatus(3);
-
     Mockito.when(orderService.updateOrderStatus("o1", 3)).thenReturn(orderDTO);
 
     mockMvc
@@ -110,11 +119,9 @@ class OrderControllerTest {
         .andExpect(jsonPath("$.status").value(3));
   }
 
-  // tạo đơn hàng
   @Test
   @WithMockUser
   void createOrder_shouldReturnCreatedOrder() throws Exception {
-
     Mockito.when(orderService.createOrder(Mockito.any(), Mockito.eq("user1"))).thenReturn(orderDTO);
 
     mockMvc
@@ -122,15 +129,15 @@ class OrderControllerTest {
             post("/api/order/user/{userId}", "user1")
                 .with(csrf())
                 .contentType("application/json")
-                .content(objectMapper.writeValueAsString(orderDTO)))
+                .content(objectMapper.writeValueAsString(createOrderRequest)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.orderCode").value("ORD001"));
+        .andExpect(jsonPath("$.orderCode").value("ORD001"))
+        .andExpect(jsonPath("$.total").value(98000));
   }
 
   @Test
   @WithMockUser
   void getOrderByUserAndCode_shouldReturnOrder() throws Exception {
-
     Mockito.when(orderService.getOrderByUserAndCode("user1", "ORD001")).thenReturn(orderDTO);
 
     mockMvc
@@ -142,9 +149,7 @@ class OrderControllerTest {
   @Test
   @WithMockUser
   void getOrdersByUser_shouldReturnOrders() throws Exception {
-
     Page<OrderDTO> page = new PageImpl<>(List.of(orderDTO));
-
     Mockito.when(orderService.getOrdersByUserAndStatus("user1", 1, 12, null)).thenReturn(page);
 
     mockMvc
@@ -153,24 +158,19 @@ class OrderControllerTest {
         .andExpect(jsonPath("$.orders[0].orderCode").value("ORD001"));
   }
 
-  // Thống kê từ đơn hàng
   @Test
   @WithMockUser
   void getOrderStats_shouldReturnStats() throws Exception {
-
-    Mockito.when(orderService.getTotalRevenue()).thenReturn(1000000d);
-
-    Mockito.when(orderService.getTodayRevenue()).thenReturn(250000d);
-
+    Mockito.when(orderService.getTotalRevenue()).thenReturn(1000000L);
+    Mockito.when(orderService.getTodayRevenue()).thenReturn(250000L);
     Mockito.when(orderService.getTotalSoldQuantity()).thenReturn(200L);
-
     Mockito.when(orderService.getTodaySoldQuantity()).thenReturn(50L);
 
     mockMvc
         .perform(get("/api/order/statistics"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.totalRevenue").value(1000000d))
-        .andExpect(jsonPath("$.todayRevenue").value(250000d))
+        .andExpect(jsonPath("$.totalRevenue").value(1000000))
+        .andExpect(jsonPath("$.todayRevenue").value(250000))
         .andExpect(jsonPath("$.totalSoldQuantity").value(200))
         .andExpect(jsonPath("$.todaySoldQuantity").value(50));
   }

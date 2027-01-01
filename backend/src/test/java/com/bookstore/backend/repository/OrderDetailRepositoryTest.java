@@ -2,14 +2,12 @@ package com.bookstore.backend.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.bookstore.backend.entities.Author;
-import com.bookstore.backend.entities.Book;
+import com.bookstore.backend.entities.Brand;
 import com.bookstore.backend.entities.Category;
 import com.bookstore.backend.entities.Order;
 import com.bookstore.backend.entities.OrderDetail;
-import com.bookstore.backend.entities.Publisher;
+import com.bookstore.backend.entities.Product;
 import com.bookstore.backend.entities.User;
-import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,25 +19,17 @@ import org.springframework.test.context.ActiveProfiles;
 class OrderDetailRepositoryTest {
 
   @Autowired private OrderDetailRepository orderDetailRepository;
-
-  @Autowired private BookRepository bookRepository;
-
+  @Autowired private ProductRepository productRepository;
   @Autowired private CategoryRepository categoryRepository;
-
-  @Autowired private AuthorRepository authorRepository;
-
-  @Autowired private PublisherRepository publisherRepository;
-
+  @Autowired private BrandRepository brandRepository;
   @Autowired private OrderRepository orderRepository;
-
   @Autowired private UserRepository userRepository;
 
-  private Book book;
+  private Product product;
   private User user;
 
   @BeforeEach
   void setup() {
-
     user =
         userRepository.save(
             User.builder()
@@ -50,102 +40,93 @@ class OrderDetailRepositoryTest {
                 .status(1)
                 .build());
 
-    Author author =
-        authorRepository.save(Author.builder().fullname("Author 1").slug("author-1").build());
-
-    Publisher publisher =
-        publisherRepository.save(Publisher.builder().name("NXB A").slug("nxb-a").build());
+    Brand brand = brandRepository.save(Brand.builder().name("Nét Mực").slug("net-muc").build());
 
     Category category =
         categoryRepository.save(
-            Category.builder().name("Fiction").slug("fiction").status(1).build());
+            Category.builder().name("Bút viết").slug("but-viet").status(1).build());
 
-    book =
-        bookRepository.save(
-            Book.builder()
-                .title("Book A")
-                .slug("book-a")
-                .price(100.0)
-                .discount(10.0)
+    product =
+        productRepository.save(
+            Product.builder()
+                .name("Bút gel xanh 0,5 mm")
+                .slug("but-gel-xanh-0-5-mm")
+                .saleUnit("cây")
+                .specification("1 bút bấm, mực xanh")
                 .description("desc")
-                .publicationDate(LocalDate.of(2020, 1, 1))
-                .numberOfPages(200)
-                .weight(1.0)
-                .width(10.0)
-                .length(20.0)
-                .thickness(2.0)
+                .price(10000L)
+                .discount(1000L)
                 .stock(50)
                 .status(1)
                 .category(category)
-                .author(author)
-                .publisher(publisher)
+                .brand(brand)
                 .build());
   }
 
   @Test
-  void existsByBook_shouldReturnTrue_whenOrderDetailExists() {
-
+  void existsByProduct_shouldReturnTrue_whenOrderDetailExists() {
     Order order =
         orderRepository.save(
             Order.builder()
                 .orderCode("OD1")
                 .fullname("User")
-                .phone("123456")
+                .phone("0901234567")
                 .speaddress("Addr")
                 .city("City")
                 .ward("Ward")
-                .paymethod("COD")
+                .paymethod("cod")
                 .status(3)
-                .total(200.0)
+                .total(18000L)
                 .user(user)
                 .build());
 
     orderDetailRepository.save(
         OrderDetail.builder()
-            .book(book)
+            .product(product)
             .order(order)
+            .productName(product.getName())
+            .saleUnit(product.getSaleUnit())
+            .specification(product.getSpecification())
             .quantity(2)
-            .price(100.0)
-            .discount(10.0)
+            .price(10000L)
+            .discount(1000L)
             .build());
 
-    boolean exists = orderDetailRepository.existsByBook(book);
-
-    assertThat(exists).isTrue();
+    assertThat(orderDetailRepository.existsByProduct(product)).isTrue();
   }
 
   @Test
-  void existsByBook_shouldReturnFalse_whenNoOrderDetail() {
-    boolean exists = orderDetailRepository.existsByBook(book);
-
-    assertThat(exists).isFalse();
+  void existsByProduct_shouldReturnFalse_whenNoOrderDetail() {
+    assertThat(orderDetailRepository.existsByProduct(product)).isFalse();
   }
 
   @Test
-  void findTotalSoldByBook_shouldReturnCorrectSum() {
-
+  void findTotalSoldByProduct_shouldReturnCorrectSum() {
     Order order1 =
         orderRepository.save(
             Order.builder()
                 .orderCode("OD1")
                 .fullname("User1")
-                .phone("123")
+                .phone("0901234567")
                 .speaddress("A")
                 .city("C")
                 .ward("W")
-                .paymethod("COD")
+                .paymethod("cod")
                 .status(3)
-                .total(300.0)
+                .total(27000L)
                 .user(user)
                 .build());
 
     orderDetailRepository.save(
         OrderDetail.builder()
             .order(order1)
-            .book(book)
+            .product(product)
+            .productName(product.getName())
+            .saleUnit(product.getSaleUnit())
+            .specification(product.getSpecification())
             .quantity(3)
-            .price(100.0)
-            .discount(10.0)
+            .price(10000L)
+            .discount(1000L)
             .build());
 
     Order order2 =
@@ -153,34 +134,36 @@ class OrderDetailRepositoryTest {
             Order.builder()
                 .orderCode("OD2")
                 .fullname("User2")
-                .phone("666")
+                .phone("0901234568")
                 .speaddress("B")
                 .city("C2")
                 .ward("W2")
-                .paymethod("COD")
+                .paymethod("cod")
                 .status(1)
-                .total(200.0)
+                .total(45000L)
                 .user(user)
                 .build());
 
     orderDetailRepository.save(
         OrderDetail.builder()
             .order(order2)
-            .book(book)
+            .product(product)
+            .productName(product.getName())
+            .saleUnit(product.getSaleUnit())
+            .specification(product.getSpecification())
             .quantity(5)
-            .price(100.0)
-            .discount(0.0)
+            .price(10000L)
+            .discount(1000L)
             .build());
 
-    Long totalSold = orderDetailRepository.findTotalSoldByBook(book.getId());
+    Long totalSold = orderDetailRepository.findTotalSoldByProduct(product.getId());
 
-    assertThat(totalSold).isEqualTo(3);
+    assertThat(totalSold).isEqualTo(3L);
   }
 
   @Test
-  void findTotalSoldByBook_shouldReturnNull_whenNoCompletedOrders() {
-
-    Long totalSold = orderDetailRepository.findTotalSoldByBook(book.getId());
+  void findTotalSoldByProduct_shouldReturnNull_whenNoCompletedOrders() {
+    Long totalSold = orderDetailRepository.findTotalSoldByProduct(product.getId());
 
     assertThat(totalSold).isNull();
   }

@@ -2,19 +2,18 @@ package com.bookstore.backend.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.bookstore.backend.entities.Author;
-import com.bookstore.backend.entities.Book;
+import com.bookstore.backend.entities.Brand;
 import com.bookstore.backend.entities.Category;
 import com.bookstore.backend.entities.Order;
 import com.bookstore.backend.entities.OrderDetail;
-import com.bookstore.backend.entities.Publisher;
+import com.bookstore.backend.entities.Product;
 import com.bookstore.backend.entities.User;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 
 @DataJpaTest
@@ -23,18 +22,16 @@ class OrderRepositoryTest {
 
   @Autowired private OrderRepository orderRepository;
   @Autowired private UserRepository userRepository;
-  @Autowired private BookRepository bookRepository;
+  @Autowired private ProductRepository productRepository;
   @Autowired private CategoryRepository categoryRepository;
-  @Autowired private AuthorRepository authorRepository;
-  @Autowired private PublisherRepository publisherRepository;
+  @Autowired private BrandRepository brandRepository;
   @Autowired private OrderDetailRepository orderDetailRepository;
 
   private User user;
-  private Book book;
+  private Product product;
 
   @BeforeEach
   void setup() {
-
     user =
         userRepository.save(
             User.builder()
@@ -45,34 +42,25 @@ class OrderRepositoryTest {
                 .status(1)
                 .build());
 
-    Author author =
-        authorRepository.save(Author.builder().fullname("Author1").slug("author1").build());
-
-    Publisher publisher =
-        publisherRepository.save(Publisher.builder().name("Pub A").slug("pub-a").build());
+    Brand brand = brandRepository.save(Brand.builder().name("Nếp Giấy").slug("nep-giay").build());
 
     Category category =
         categoryRepository.save(
-            Category.builder().name("CategoryA").slug("cat-a").status(1).build());
+            Category.builder().name("Sổ tay và giấy").slug("so-tay-va-giay").status(1).build());
 
-    book =
-        bookRepository.save(
-            Book.builder()
-                .title("Book 1")
-                .slug("book-1")
-                .price(100.0)
-                .discount(0.0)
+    product =
+        productRepository.save(
+            Product.builder()
+                .name("Giấy in A4 80 gsm")
+                .slug("giay-in-a4-80-gsm")
+                .saleUnit("ram")
+                .specification("A4, 80 g/m², 500 tờ/ram")
                 .description("desc")
-                .publicationDate(LocalDate.of(2020, 1, 1))
-                .numberOfPages(100)
-                .weight(1.0)
-                .width(10.0)
-                .length(20.0)
-                .thickness(1.0)
-                .stock(10)
+                .price(80000L)
+                .discount(0L)
+                .stock(25)
                 .status(1)
-                .author(author)
-                .publisher(publisher)
+                .brand(brand)
                 .category(category)
                 .build());
   }
@@ -82,12 +70,12 @@ class OrderRepositoryTest {
         Order.builder()
             .orderCode(code)
             .fullname("Test")
-            .phone("123")
+            .phone("0901234567")
             .speaddress("A")
             .city("C")
             .ward("W")
-            .paymethod("COD")
-            .total(200.0)
+            .paymethod("cod")
+            .total(160000L)
             .status(status)
             .user(user)
             .createdAt(createdAt)
@@ -98,10 +86,13 @@ class OrderRepositoryTest {
     orderDetailRepository.save(
         OrderDetail.builder()
             .order(order)
-            .book(book)
+            .product(product)
+            .productName(product.getName())
+            .saleUnit(product.getSaleUnit())
+            .specification(product.getSpecification())
             .quantity(qty)
-            .price(100.0)
-            .discount(0.0)
+            .price(80000L)
+            .discount(0L)
             .build());
   }
 
@@ -121,9 +112,7 @@ class OrderRepositoryTest {
     createOrder("ABC001", 1, LocalDateTime.now());
     createOrder("XYZ001", 1, LocalDateTime.now());
 
-    var result =
-        orderRepository.findByOrderCodeContainingIgnoreCase(
-            "abc", org.springframework.data.domain.PageRequest.of(0, 10));
+    var result = orderRepository.findByOrderCodeContainingIgnoreCase("abc", PageRequest.of(0, 10));
 
     assertThat(result.getTotalElements()).isEqualTo(1);
   }
@@ -142,8 +131,7 @@ class OrderRepositoryTest {
     createOrder("O1", 3, LocalDateTime.now());
     createOrder("O2", 1, LocalDateTime.now());
 
-    var result =
-        orderRepository.findByStatus(3, org.springframework.data.domain.PageRequest.of(0, 10));
+    var result = orderRepository.findByStatus(3, PageRequest.of(0, 10));
 
     assertThat(result.getTotalElements()).isEqualTo(1);
   }
@@ -158,9 +146,7 @@ class OrderRepositoryTest {
 
     var result =
         orderRepository.findByCreatedAtBetween(
-            now.minusDays(3),
-            now.plusDays(2),
-            org.springframework.data.domain.PageRequest.of(0, 10));
+            now.minusDays(3), now.plusDays(2), PageRequest.of(0, 10));
 
     assertThat(result.getTotalElements()).isEqualTo(2);
   }
@@ -171,9 +157,9 @@ class OrderRepositoryTest {
     createOrder("B", 3, LocalDateTime.now());
     createOrder("C", 1, LocalDateTime.now());
 
-    Double total = orderRepository.sumTotalByStatus(3);
+    Long total = orderRepository.sumTotalByStatus(3);
 
-    assertThat(total).isEqualTo(400.0);
+    assertThat(total).isEqualTo(320000L);
   }
 
   @Test
@@ -184,10 +170,10 @@ class OrderRepositoryTest {
     createOrder("B", 3, now.plusDays(1));
     createOrder("C", 3, now.minusDays(10));
 
-    Double total =
+    Long total =
         orderRepository.sumTotalByStatusAndCreatedAtBetween(3, now.minusDays(5), now.plusDays(3));
 
-    assertThat(total).isEqualTo(400.0);
+    assertThat(total).isEqualTo(320000L);
   }
 
   @Test
@@ -200,7 +186,7 @@ class OrderRepositoryTest {
 
     Long qty = orderRepository.sumQuantityByStatus(3);
 
-    assertThat(qty).isEqualTo(5);
+    assertThat(qty).isEqualTo(5L);
   }
 
   @Test
@@ -219,7 +205,7 @@ class OrderRepositoryTest {
         orderRepository.sumQuantityByStatusAndCreatedAtBetween(
             3, now.minusDays(5), now.plusDays(5));
 
-    assertThat(qty).isEqualTo(10);
+    assertThat(qty).isEqualTo(10L);
   }
 
   @Test
@@ -239,6 +225,6 @@ class OrderRepositoryTest {
 
     var results = orderRepository.findByStatusAndCreatedAtBefore(0, now);
 
-    assertThat(results.size()).isEqualTo(1);
+    assertThat(results).hasSize(1);
   }
 }

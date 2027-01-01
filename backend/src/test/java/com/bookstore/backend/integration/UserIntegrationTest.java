@@ -297,7 +297,7 @@ public class UserIntegrationTest {
             .ward("W")
             .paymethod("cod")
             .status(1)
-            .total(100.0)
+            .total(100000L)
             .user(user1)
             .build());
 

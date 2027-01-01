@@ -111,7 +111,7 @@ class CategoryControllerTest {
   @WithMockUser
   void getActiveCategories() throws Exception {
 
-    Mockito.when(categoryService.getActiveCategoriesWithActiveBooks())
+    Mockito.when(categoryService.getActiveCategoriesWithActiveProducts())
         .thenReturn(List.of(category));
 
     mockMvc

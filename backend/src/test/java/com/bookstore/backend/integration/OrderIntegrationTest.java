@@ -4,16 +4,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.bookstore.backend.entities.*;
 import com.bookstore.backend.repository.*;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,12 +26,11 @@ import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.web.servlet.MvcResult;
 
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Transactional
 @WithMockUser
 class OrderIntegrationTest {
 
@@ -38,108 +39,243 @@ class OrderIntegrationTest {
 
   @Autowired private UserRepository userRepository;
   @Autowired private CategoryRepository categoryRepository;
-  @Autowired private AuthorRepository authorRepository;
-  @Autowired private PublisherRepository publisherRepository;
-  @Autowired private BookRepository bookRepository;
+  @Autowired private BrandRepository brandRepository;
+  @Autowired private ProductRepository productRepository;
+  @Autowired private ProductImageRepository productImageRepository;
+  @Autowired private CartItemRepository cartItemRepository;
   @Autowired private CartRepository cartRepository;
   @Autowired private OrderRepository orderRepository;
   @Autowired private OrderDetailRepository orderDetailRepository;
   @Autowired private PaymentRepository paymentRepository;
 
-  // mock momo service so we don't call real external API
   @MockBean private com.bookstore.backend.service.MomoService momoService;
 
   private User user;
-  private Category category;
-  private Author author;
-  private Publisher publisher;
-  private Book book;
+  private Product pen;
+  private Product paperA4;
   private Cart cart;
 
-  @BeforeEach
-  void setup() {
-    // clean up in right order
+  private void cleanDatabase() {
     paymentRepository.deleteAll();
     orderDetailRepository.deleteAll();
     orderRepository.deleteAll();
+    cartItemRepository.deleteAll();
     cartRepository.deleteAll();
-    bookRepository.deleteAll();
+    productImageRepository.deleteAll();
+    productRepository.deleteAll();
     categoryRepository.deleteAll();
-    authorRepository.deleteAll();
-    publisherRepository.deleteAll();
+    brandRepository.deleteAll();
     userRepository.deleteAll();
+  }
 
-    // create user
+  @BeforeEach
+  void setup() {
+    cleanDatabase();
+
     user =
         userRepository.save(
             User.builder()
-                .email("test.user@example.com")
-                .fullname("Test User")
-                .password("pass")
+                .email("khachhang@gocbut.vn")
+                .fullname("Khách Hàng Demo")
+                .password("pass123")
                 .role(3)
                 .status(1)
                 .build());
 
-    // create supporting entities
-    author =
-        authorRepository.save(
-            Author.builder()
-                .fullname("Auth A")
-                .slug("auth-a")
+    Brand netMuc =
+        brandRepository.save(
+            Brand.builder().name("Nét Mực").slug("net-muc").createdAt(LocalDateTime.now()).build());
+
+    Brand nepGiay =
+        brandRepository.save(
+            Brand.builder()
+                .name("Nếp Giấy")
+                .slug("nep-giay")
                 .createdAt(LocalDateTime.now())
                 .build());
 
-    publisher =
-        publisherRepository.save(
-            Publisher.builder().name("Pub A").slug("pub-a").createdAt(LocalDateTime.now()).build());
-
-    category =
+    Category catPen =
         categoryRepository.save(
             Category.builder()
-                .name("Cat A")
-                .slug("cat-a")
+                .name("Bút viết")
+                .slug("but-viet")
                 .status(1)
                 .createdAt(LocalDateTime.now())
                 .build());
 
-    // create book (publicationDate is LocalDate)
-    book =
-        bookRepository.save(
-            Book.builder()
-                .title("Book Test")
-                .slug("book-test")
-                .description("book desc")
-                .publicationDate(LocalDate.of(2023, 1, 1))
-                .numberOfPages(100)
-                .weight(0.5)
-                .width(10.0)
-                .length(20.0)
-                .thickness(1.0)
+    Category catPaper =
+        categoryRepository.save(
+            Category.builder()
+                .name("Sổ tay và giấy")
+                .slug("so-tay-va-giay")
                 .status(1)
-                .price(200.0)
-                .discount(20.0)
-                .stock(50)
-                .author(author)
-                .publisher(publisher)
-                .category(category)
                 .createdAt(LocalDateTime.now())
                 .build());
 
-    // create a cart for user (used by createOrder COD test)
+    pen =
+        productRepository.save(
+            Product.builder()
+                .name("Bút gel xanh 0,5 mm")
+                .slug("but-gel-xanh-0-5-mm")
+                .saleUnit("cây")
+                .specification("1 bút bấm, mực xanh")
+                .description("Bút gel xanh 0,5 mm viết êm")
+                .price(10000L)
+                .discount(1000L)
+                .stock(80)
+                .status(1)
+                .brand(netMuc)
+                .category(catPen)
+                .createdAt(LocalDateTime.now())
+                .build());
+
+    paperA4 =
+        productRepository.save(
+            Product.builder()
+                .name("Giấy in A4 80 gsm")
+                .slug("giay-in-a4-80-gsm")
+                .saleUnit("ram")
+                .specification("A4, 80 g/m², 500 tờ/ram")
+                .description("Giấy in A4 80 gsm định lượng chuẩn")
+                .price(80000L)
+                .discount(0L)
+                .stock(25)
+                .status(1)
+                .brand(nepGiay)
+                .category(catPaper)
+                .createdAt(LocalDateTime.now())
+                .build());
+
     cart = cartRepository.save(Cart.builder().user(user).createdAt(LocalDateTime.now()).build());
+    cartItemRepository.save(CartItem.builder().cart(cart).product(pen).quantity(2).build());
   }
 
-  // Create order COD: stock deducted and cart deleted
-  @Test
-  void createOrder_COD_reducesStock_andDeletesCart() throws Exception {
-    // build request DTO payload
-    Map<String, Object> detail =
-        Map.of(
-            "bookId", book.getId(),
-            "quantity", 2,
-            "price", book.getPrice(),
-            "discount", book.getDiscount());
+  @AfterEach
+  void tearDown() {
+    cleanDatabase();
+  }
 
+  // Kịch bản nghiệm thu xuyên suốt 98.000 đồng:
+  // 2 cây bút gel xanh (10.000 - 1.000) + 1 ram giấy A4 (80.000) = 98.000 đồng
+  // Kho bút 80 -> 78, kho giấy 25 -> 24, snapshot bất biến sau khi đổi giá catalog,
+  // giao thành công -> doanh thu tăng 98.000 và số lượng bán tăng 3.
+  @Test
+  void acceptanceScenario98000_COD_snapshotsImmutable_andRevenueStats() throws Exception {
+    Map<String, Object> payload =
+        Map.of(
+            "fullname", "Nguyễn Minh An",
+            "phone", "0912345678",
+            "speaddress", "123 Lê Lợi",
+            "city", "TP.HCM",
+            "ward", "Phường Bến Nghé",
+            "paymethod", "cod",
+            "items",
+                List.of(
+                    Map.of("productId", pen.getId(), "quantity", 2),
+                    Map.of("productId", paperA4.getId(), "quantity", 1)));
+
+    MvcResult createResult =
+        mockMvc
+            .perform(
+                post("/api/order/user/{userId}", user.getId())
+                    .with(csrf())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(mapper.writeValueAsString(payload)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value(0))
+            .andExpect(jsonPath("$.total").value(98000))
+            .andExpect(jsonPath("$.items.length()").value(2))
+            .andExpect(jsonPath("$.items[0].productId").value(pen.getId()))
+            .andExpect(jsonPath("$.items[0].name").value("Bút gel xanh 0,5 mm"))
+            .andExpect(jsonPath("$.items[0].saleUnit").value("cây"))
+            .andExpect(jsonPath("$.items[0].specification").value("1 bút bấm, mực xanh"))
+            .andExpect(jsonPath("$.items[0].price").value(10000))
+            .andExpect(jsonPath("$.items[0].discount").value(1000))
+            .andExpect(jsonPath("$.items[0].quantity").value(2))
+            .andExpect(jsonPath("$.items[1].productId").value(paperA4.getId()))
+            .andExpect(jsonPath("$.items[1].name").value("Giấy in A4 80 gsm"))
+            .andExpect(jsonPath("$.items[1].saleUnit").value("ram"))
+            .andExpect(jsonPath("$.items[1].specification").value("A4, 80 g/m², 500 tờ/ram"))
+            .andExpect(jsonPath("$.items[1].price").value(80000))
+            .andExpect(jsonPath("$.items[1].discount").value(0))
+            .andExpect(jsonPath("$.items[1].quantity").value(1))
+            .andReturn();
+
+    JsonNode createdJson = mapper.readTree(createResult.getResponse().getContentAsString());
+    String orderId = createdJson.get("id").asText();
+
+    // Kiểm tra tồn kho sau COD và giỏ hàng đã được dọn
+    assertThat(productRepository.findById(pen.getId()).orElseThrow().getStock()).isEqualTo(78);
+    assertThat(productRepository.findById(paperA4.getId()).orElseThrow().getStock()).isEqualTo(24);
+    assertThat(cartRepository.findByUserId(user.getId())).isNotPresent();
+
+    // Thay đổi giá và tên sản phẩm trong catalog sau khi đặt
+    Product penInDb = productRepository.findById(pen.getId()).orElseThrow();
+    penInDb.setName("Bút gel xanh đổi tên");
+    penInDb.setPrice(25000L);
+    penInDb.setDiscount(0L);
+    productRepository.save(penInDb);
+
+    // Đọc lại đơn cũ phải giữ nguyên giá trị và snapshot lúc mua
+    mockMvc
+        .perform(get("/api/order/{id}", orderId))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(98000))
+        .andExpect(jsonPath("$.items[0].name").value("Bút gel xanh 0,5 mm"))
+        .andExpect(jsonPath("$.items[0].saleUnit").value("cây"))
+        .andExpect(jsonPath("$.items[0].specification").value("1 bút bấm, mực xanh"))
+        .andExpect(jsonPath("$.items[0].price").value(10000))
+        .andExpect(jsonPath("$.items[0].discount").value(1000));
+
+    // Chuyển trạng thái sang 3 (Giao thành công) và kiểm tra doanh thu/số lượng bán
+    mockMvc
+        .perform(put("/api/order/{id}", orderId).param("status", "3").with(csrf()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value(3));
+
+    mockMvc
+        .perform(get("/api/order/statistics"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalRevenue").value(98000))
+        .andExpect(jsonPath("$.todayRevenue").value(98000))
+        .andExpect(jsonPath("$.totalSoldQuantity").value(3))
+        .andExpect(jsonPath("$.todaySoldQuantity").value(3));
+  }
+
+  // Kiểm tra rollback toàn bộ transaction khi mặt hàng thứ 2 không đủ tồn kho
+  @Test
+  void createOrder_COD_rollsBackWhenSecondItemInsufficientStock() throws Exception {
+    Map<String, Object> payload =
+        Map.of(
+            "fullname", "Nguyễn Minh An",
+            "phone", "0912345678",
+            "speaddress", "123 Lê Lợi",
+            "city", "TP.HCM",
+            "ward", "Phường Bến Nghé",
+            "paymethod", "cod",
+            "items",
+                List.of(
+                    Map.of("productId", pen.getId(), "quantity", 2),
+                    Map.of("productId", paperA4.getId(), "quantity", 999)));
+
+    mockMvc
+        .perform(
+            post("/api/order/user/{userId}", user.getId())
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+        .andExpect(status().isBadRequest());
+
+    // Tồn kho mặt hàng đầu tiên KHÔNG bị trừ, không có đơn nào được lưu, giỏ hàng còn nguyên
+    assertThat(productRepository.findById(pen.getId()).orElseThrow().getStock()).isEqualTo(80);
+    assertThat(productRepository.findById(paperA4.getId()).orElseThrow().getStock()).isEqualTo(25);
+    assertThat(orderRepository.count()).isZero();
+    assertThat(cartRepository.findByUserId(user.getId())).isPresent();
+  }
+
+  // Hủy đơn COD hoàn kho đúng một lần
+  @Test
+  void cancelCODOrder_restoresStockExactlyOnce() throws Exception {
     Map<String, Object> payload =
         Map.of(
             "fullname", "Customer",
@@ -148,39 +284,38 @@ class OrderIntegrationTest {
             "city", "City",
             "ward", "Ward",
             "paymethod", "cod",
-            "items", List.of(detail));
+            "items", List.of(Map.of("productId", paperA4.getId(), "quantity", 2)));
 
-    double expectedFinalPrice = (book.getPrice() - book.getDiscount()) * 2;
+    MvcResult createResult =
+        mockMvc
+            .perform(
+                post("/api/order/user/{userId}", user.getId())
+                    .with(csrf())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(mapper.writeValueAsString(payload)))
+            .andExpect(status().isOk())
+            .andReturn();
 
+    String orderId =
+        mapper.readTree(createResult.getResponse().getContentAsString()).get("id").asText();
+    assertThat(productRepository.findById(paperA4.getId()).orElseThrow().getStock()).isEqualTo(23);
+
+    // Hủy lần 1 -> hoàn 2 ram (23 -> 25)
     mockMvc
-        .perform(
-            post("/api/order/user/{userId}", user.getId())
-                .with(csrf())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(payload)))
+        .perform(put("/api/order/{id}", orderId).param("status", "4").with(csrf()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.status").value(0)) // COD -> status 0
-        .andExpect(jsonPath("$.items[0].bookId").value(book.getId()))
-        .andExpect(jsonPath("$.total").value(expectedFinalPrice));
+        .andExpect(jsonPath("$.status").value(4));
+    assertThat(productRepository.findById(paperA4.getId()).orElseThrow().getStock()).isEqualTo(25);
 
-    // book stock decreased (50 - 2)
-    Book updated = bookRepository.findById(book.getId()).orElseThrow();
-    assertThat(updated.getStock()).isEqualTo(48);
-
-    // cart should be deleted for COD
-    assertThat(cartRepository.findByUserId(user.getId())).isNotPresent();
+    // Gửi hủy lần 2 -> không cộng trùng
+    mockMvc
+        .perform(put("/api/order/{id}", orderId).param("status", "4").with(csrf()))
+        .andExpect(status().isOk());
+    assertThat(productRepository.findById(paperA4.getId()).orElseThrow().getStock()).isEqualTo(25);
   }
 
-  //  Create order with momo: status = -1 and stock not deducted
   @Test
   void createOrder_Momo_statusMinusOne_noStockChange() throws Exception {
-    Map<String, Object> detail =
-        Map.of(
-            "bookId", book.getId(),
-            "quantity", 3,
-            "price", book.getPrice(),
-            "discount", book.getDiscount());
-
     Map<String, Object> payload =
         Map.of(
             "fullname", "Customer",
@@ -189,7 +324,7 @@ class OrderIntegrationTest {
             "city", "City",
             "ward", "Ward",
             "paymethod", "momo",
-            "items", List.of(detail));
+            "items", List.of(Map.of("productId", pen.getId(), "quantity", 3)));
 
     mockMvc
         .perform(
@@ -198,39 +333,40 @@ class OrderIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(payload)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.status").value(-1)) // momo -> -1
-        .andExpect(jsonPath("$.items[0].bookId").value(book.getId()));
+        .andExpect(jsonPath("$.status").value(-1))
+        .andExpect(jsonPath("$.total").value(27000))
+        .andExpect(jsonPath("$.items[0].productId").value(pen.getId()));
 
-    // stock should remain the same (initial 50)
-    Book unchanged = bookRepository.findById(book.getId()).orElseThrow();
-    assertThat(unchanged.getStock()).isEqualTo(50);
+    assertThat(productRepository.findById(pen.getId()).orElseThrow().getStock()).isEqualTo(80);
   }
 
-  //  Get order by id
   @Test
   void getOrderById_shouldReturnOrder() throws Exception {
     Order order =
         Order.builder()
             .orderCode("GET1")
             .fullname("C")
-            .phone("0123")
+            .phone("0912345678")
             .speaddress("A")
             .city("C")
             .ward("W")
             .paymethod("cod")
             .status(0)
-            .total(100.0)
+            .total(9000L)
             .user(user)
             .createdAt(LocalDateTime.now())
             .build();
 
     OrderDetail detail =
         OrderDetail.builder()
-            .book(book)
+            .product(pen)
             .order(order)
+            .productName(pen.getName())
+            .saleUnit(pen.getSaleUnit())
+            .specification(pen.getSpecification())
             .quantity(1)
-            .price(book.getPrice())
-            .discount(book.getDiscount())
+            .price(pen.getPrice())
+            .discount(pen.getDiscount())
             .build();
 
     order.setItems(List.of(detail));
@@ -240,44 +376,41 @@ class OrderIntegrationTest {
         .perform(get("/api/order/{id}", order.getId()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.orderCode").value("GET1"))
-        .andExpect(jsonPath("$.items[0].bookId").value(book.getId()));
+        .andExpect(jsonPath("$.items[0].productId").value(pen.getId()))
+        .andExpect(jsonPath("$.items[0].saleUnit").value("cây"));
   }
 
-  //  Get all orders (basic)
   @Test
   void getAllOrders_shouldReturnPaged() throws Exception {
-    // create two orders
-    Order o1 =
-        orderRepository.save(
-            Order.builder()
-                .orderCode("A1")
-                .fullname("A")
-                .phone("01")
-                .speaddress("a")
-                .city("c")
-                .ward("w")
-                .paymethod("cod")
-                .status(0)
-                .total(10.0)
-                .user(user)
-                .createdAt(LocalDateTime.now())
-                .build());
+    orderRepository.save(
+        Order.builder()
+            .orderCode("A1")
+            .fullname("A")
+            .phone("0901111111")
+            .speaddress("a")
+            .city("c")
+            .ward("w")
+            .paymethod("cod")
+            .status(0)
+            .total(10000L)
+            .user(user)
+            .createdAt(LocalDateTime.now())
+            .build());
 
-    Order o2 =
-        orderRepository.save(
-            Order.builder()
-                .orderCode("A2")
-                .fullname("B")
-                .phone("02")
-                .speaddress("b")
-                .city("c")
-                .ward("w")
-                .paymethod("cod")
-                .status(0)
-                .total(20.0)
-                .user(user)
-                .createdAt(LocalDateTime.now())
-                .build());
+    orderRepository.save(
+        Order.builder()
+            .orderCode("A2")
+            .fullname("B")
+            .phone("0902222222")
+            .speaddress("b")
+            .city("c")
+            .ward("w")
+            .paymethod("cod")
+            .status(0)
+            .total(20000L)
+            .user(user)
+            .createdAt(LocalDateTime.now())
+            .build());
 
     mockMvc
         .perform(get("/api/order").param("page", "1").param("limit", "10"))

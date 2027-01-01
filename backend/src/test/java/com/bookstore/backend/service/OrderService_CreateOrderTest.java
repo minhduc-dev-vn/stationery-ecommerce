@@ -8,16 +8,17 @@ import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.bookstore.backend.dto.CreateOrderItemRequest;
+import com.bookstore.backend.dto.CreateOrderRequest;
 import com.bookstore.backend.dto.OrderDTO;
-import com.bookstore.backend.dto.OrderDetailDTO;
-import com.bookstore.backend.entities.Book;
 import com.bookstore.backend.entities.Cart;
 import com.bookstore.backend.entities.Order;
+import com.bookstore.backend.entities.Product;
 import com.bookstore.backend.entities.User;
-import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CartRepository;
 import com.bookstore.backend.repository.OrderRepository;
 import com.bookstore.backend.repository.PaymentRepository;
+import com.bookstore.backend.repository.ProductRepository;
 import com.bookstore.backend.repository.UserRepository;
 import com.bookstore.backend.utils.ValidationUtils;
 import jakarta.persistence.EntityNotFoundException;
@@ -39,7 +40,7 @@ class OrderService_CreateOrderTest {
 
   @Mock private OrderRepository orderRepository;
   @Mock private UserRepository userRepository;
-  @Mock private BookRepository bookRepository;
+  @Mock private ProductRepository productRepository;
   @Mock private CartRepository cartRepository;
   @Mock private PaymentRepository paymentRepository;
   @Mock private MomoService momoService;
@@ -47,91 +48,119 @@ class OrderService_CreateOrderTest {
   @InjectMocks private OrderService orderService;
 
   private User user;
-  private Book book;
-  private OrderDTO orderDTO;
-  private OrderDetailDTO detailDTO;
+  private Product product;
+  private CreateOrderRequest orderRequest;
+  private CreateOrderItemRequest itemRequest;
 
   @BeforeEach
   void setup() {
-
     user = User.builder().id("u1").email("test@gmail.com").build();
 
-    book = Book.builder().id("b1").title("Java Book").price(100.0).discount(10.0).stock(50).build();
+    product =
+        Product.builder()
+            .id("p1")
+            .name("Bút gel xanh 0,5 mm")
+            .saleUnit("cây")
+            .specification("1 bút bấm, mực xanh")
+            .price(10000L)
+            .discount(1000L)
+            .stock(80)
+            .status(1)
+            .build();
 
-    detailDTO = new OrderDetailDTO();
-    detailDTO.setBookId("b1");
-    detailDTO.setQuantity(2);
-    detailDTO.setPrice(100.0);
-    detailDTO.setDiscount(10.0);
+    itemRequest = CreateOrderItemRequest.builder().productId("p1").quantity(2).build();
 
-    orderDTO = new OrderDTO();
-    orderDTO.setFullname("Nguyen Van A");
-    orderDTO.setPhone("0123456789");
-    orderDTO.setSpeaddress("123A");
-    orderDTO.setCity("HCM");
-    orderDTO.setWard("1");
-    orderDTO.setPaymethod("cod");
-    orderDTO.setItems(List.of(detailDTO));
+    orderRequest =
+        CreateOrderRequest.builder()
+            .fullname("Nguyễn Văn A")
+            .phone("0912345678")
+            .speaddress("123A Đường 1")
+            .city("TP.HCM")
+            .ward("Phường 1")
+            .paymethod("cod")
+            .items(List.of(itemRequest))
+            .build();
   }
 
-  // Người dùng không tìm thấy
   @Test
   void testCreateOrder_UserNotFound() {
     when(userRepository.findById("u1")).thenReturn(Optional.empty());
 
-    assertThrows(EntityNotFoundException.class, () -> orderService.createOrder(orderDTO, "u1"));
+    assertThrows(EntityNotFoundException.class, () -> orderService.createOrder(orderRequest, "u1"));
   }
 
-  // Số điện thoại không hợp lệ
   @Test
   void testCreateOrder_InvalidPhone() {
-    orderDTO.setPhone("abc123");
-
+    orderRequest.setPhone("abc123");
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
 
     try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
       mocked.when(() -> ValidationUtils.validatePhone("abc123")).thenReturn(false);
 
-      assertThrows(IllegalArgumentException.class, () -> orderService.createOrder(orderDTO, "u1"));
+      assertThrows(
+          IllegalArgumentException.class, () -> orderService.createOrder(orderRequest, "u1"));
     }
   }
 
-  // Sách không tìm thấy
   @Test
-  void testCreateOrder_BookNotFound() {
+  void testCreateOrder_EmptyItemsRejected() {
+    orderRequest.setItems(List.of());
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(bookRepository.findById("b1")).thenReturn(Optional.empty());
 
     try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
       mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
 
-      assertThrows(EntityNotFoundException.class, () -> orderService.createOrder(orderDTO, "u1"));
+      assertThrows(
+          IllegalArgumentException.class, () -> orderService.createOrder(orderRequest, "u1"));
     }
   }
 
-  // Kiểm tra số lượng mua > số lượng hiện có
+  @Test
+  void testCreateOrder_ProductNotFound() {
+    when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+    when(productRepository.findById("p1")).thenReturn(Optional.empty());
+
+    try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
+      mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
+
+      assertThrows(
+          EntityNotFoundException.class, () -> orderService.createOrder(orderRequest, "u1"));
+    }
+  }
+
+  @Test
+  void testCreateOrder_HiddenProductRejected() {
+    product.setStatus(0);
+    when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
+
+    try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
+      mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
+
+      assertThrows(IllegalStateException.class, () -> orderService.createOrder(orderRequest, "u1"));
+    }
+  }
+
   @Test
   void testCreateOrder_QuantityExceedsStock() {
-    detailDTO.setQuantity(999); // vượt stock
-
+    itemRequest.setQuantity(999);
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(bookRepository.findById("b1")).thenReturn(Optional.of(book));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
 
     try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
       mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
 
-      assertThrows(IllegalArgumentException.class, () -> orderService.createOrder(orderDTO, "u1"));
+      assertThrows(
+          IllegalArgumentException.class, () -> orderService.createOrder(orderRequest, "u1"));
     }
   }
 
-  // Phương thức thanh toán COD - cập nhật số lượng hiện có, xóa giỏ hàng
   @Test
   void testCreateOrder_COD_DeductStock_AndDeleteCart() {
-
     Cart cart = Cart.builder().id("c1").user(user).build();
 
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(bookRepository.findById("b1")).thenReturn(Optional.of(book));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
     when(cartRepository.findByUserId("u1")).thenReturn(Optional.of(cart));
     when(orderRepository.save(any()))
         .thenAnswer(
@@ -144,26 +173,24 @@ class OrderService_CreateOrderTest {
     try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
       mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
 
-      OrderDTO result = orderService.createOrder(orderDTO, "u1");
+      OrderDTO result = orderService.createOrder(orderRequest, "u1");
 
       assertNotNull(result);
       assertEquals("order1", result.getId());
       assertEquals(2, result.getItems().get(0).getQuantity());
+      assertEquals("Bút gel xanh 0,5 mm", result.getItems().get(0).getName());
+      assertEquals("cây", result.getItems().get(0).getSaleUnit());
+      assertEquals("1 bút bấm, mực xanh", result.getItems().get(0).getSpecification());
 
-      // stock giảm: 50 - 2 = 48
-      assertEquals(48, book.getStock());
-
+      assertEquals(78, product.getStock());
       verify(cartRepository).delete(cart);
     }
   }
 
-  // Tính tông tiền
   @Test
-  void testCreateOrder_CalculateTotalCorrectly() {
-
-    // final price = (100 - 10) * 2 = 180
+  void testCreateOrder_CalculateTotalFromDatabasePriceCorrectly() {
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(bookRepository.findById("b1")).thenReturn(Optional.of(book));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
     when(cartRepository.findByUserId("u1")).thenReturn(Optional.empty());
     when(orderRepository.save(any()))
         .thenAnswer(
@@ -176,9 +203,12 @@ class OrderService_CreateOrderTest {
     try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
       mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
 
-      OrderDTO result = orderService.createOrder(orderDTO, "u1");
+      OrderDTO result = orderService.createOrder(orderRequest, "u1");
 
-      assertEquals(180.0, result.getTotal());
+      // (10.000 - 1.000) * 2 = 18.000
+      assertEquals(18000L, result.getTotal());
+      assertEquals(10000L, result.getItems().get(0).getPrice());
+      assertEquals(1000L, result.getItems().get(0).getDiscount());
     }
   }
 }

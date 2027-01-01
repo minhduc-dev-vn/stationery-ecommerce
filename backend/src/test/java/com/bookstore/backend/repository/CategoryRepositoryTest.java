@@ -2,11 +2,9 @@ package com.bookstore.backend.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.bookstore.backend.entities.Author;
-import com.bookstore.backend.entities.Book;
+import com.bookstore.backend.entities.Brand;
 import com.bookstore.backend.entities.Category;
-import com.bookstore.backend.entities.Publisher;
-import java.time.LocalDate;
+import com.bookstore.backend.entities.Product;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,32 +20,27 @@ import org.springframework.test.context.ActiveProfiles;
 class CategoryRepositoryTest {
 
   @Autowired private CategoryRepository categoryRepository;
+  @Autowired private BrandRepository brandRepository;
+  @Autowired private ProductRepository productRepository;
 
-  @Autowired private AuthorRepository authorRepository;
-
-  @Autowired private PublisherRepository publisherRepository;
-
-  @Autowired private BookRepository bookRepository;
-
-  private Category cat1, cat2;
+  private Category cat1;
 
   @BeforeEach
   void setUp() {
     cat1 =
         categoryRepository.save(
-            Category.builder().name("Fiction").slug("fiction").status(1).build());
+            Category.builder().name("Bút viết").slug("but-viet").status(1).build());
 
-    cat2 =
-        categoryRepository.save(
-            Category.builder().name("History").slug("history").status(0).build());
+    categoryRepository.save(
+        Category.builder().name("Sổ tay và giấy").slug("so-tay-va-giay").status(0).build());
   }
 
   @Test
   void findByName_shouldReturnCategory() {
-    Optional<Category> found = categoryRepository.findByName("Fiction");
+    Optional<Category> found = categoryRepository.findByName("Bút viết");
 
     assertThat(found).isPresent();
-    assertThat(found.get().getSlug()).isEqualTo("fiction");
+    assertThat(found.get().getSlug()).isEqualTo("but-viet");
   }
 
   @Test
@@ -60,10 +53,10 @@ class CategoryRepositoryTest {
   @Test
   void findByNameContainingIgnoreCase_shouldReturnPagedResults() {
     Page<Category> page =
-        categoryRepository.findByNameContainingIgnoreCase("fi", PageRequest.of(0, 10));
+        categoryRepository.findByNameContainingIgnoreCase("bút", PageRequest.of(0, 10));
 
     assertThat(page.getTotalElements()).isEqualTo(1);
-    assertThat(page.getContent().get(0).getName()).isEqualTo("Fiction");
+    assertThat(page.getContent().get(0).getName()).isEqualTo("Bút viết");
   }
 
   @Test
@@ -71,53 +64,41 @@ class CategoryRepositoryTest {
     Page<Category> page = categoryRepository.findByStatus(1, PageRequest.of(0, 10));
 
     assertThat(page.getTotalElements()).isEqualTo(1);
-    assertThat(page.getContent().get(0).getSlug()).isEqualTo("fiction");
+    assertThat(page.getContent().get(0).getSlug()).isEqualTo("but-viet");
   }
 
   @Test
   void findByNameContainingIgnoreCaseAndStatus_shouldReturnFilteredResults() {
     Page<Category> page =
-        categoryRepository.findByNameContainingIgnoreCaseAndStatus("his", 0, PageRequest.of(0, 10));
+        categoryRepository.findByNameContainingIgnoreCaseAndStatus(
+            "giấy", 0, PageRequest.of(0, 10));
 
     assertThat(page.getTotalElements()).isEqualTo(1);
-    assertThat(page.getContent().get(0).getName()).isEqualTo("History");
+    assertThat(page.getContent().get(0).getName()).isEqualTo("Sổ tay và giấy");
   }
 
   @Test
-  void findActiveCategoriesWithActiveBooks_shouldReturnOnlyActiveOnes() {
+  void findActiveCategoriesWithActiveProducts_shouldReturnOnlyActiveOnes() {
+    Brand brand = brandRepository.save(Brand.builder().name("Nét Mực").slug("net-muc").build());
 
-    // Author
-    Author author =
-        authorRepository.save(Author.builder().fullname("John Writer").slug("john-writer").build());
-
-    // Publisher
-    Publisher publisher =
-        publisherRepository.save(Publisher.builder().name("Pub House").slug("pub-house").build());
-    bookRepository.save(
-        Book.builder()
-            .title("Book 1")
-            .slug("book-1")
-            .price(100.0)
-            .discount(0.0)
+    productRepository.save(
+        Product.builder()
+            .name("Bút gel xanh 0,5 mm")
+            .slug("but-gel-xanh-0-5-mm")
+            .saleUnit("cây")
+            .specification("1 bút bấm, mực xanh")
             .description("desc")
-            .publicationDate(LocalDate.of(2020, 1, 1))
-            .numberOfPages(100)
-            .weight(1.0)
-            .width(1.0)
-            .length(1.0)
-            .thickness(1.0)
+            .price(10000L)
+            .discount(0L)
             .stock(10)
             .status(1)
             .category(cat1)
-            .author(author)
-            .publisher(publisher)
+            .brand(brand)
             .build());
 
-    // Category cat2 không có book active nên KHÔNG được trả về
-
-    List<Category> list = categoryRepository.findActiveCategoriesWithActiveBooks();
+    List<Category> list = categoryRepository.findActiveCategoriesWithActiveProducts();
 
     assertThat(list).hasSize(1);
-    assertThat(list.get(0).getName()).isEqualTo("Fiction");
+    assertThat(list.get(0).getName()).isEqualTo("Bút viết");
   }
 }
