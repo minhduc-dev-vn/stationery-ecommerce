@@ -31,9 +31,9 @@ class MomoControllerTest {
 
   @MockBean private OrderService orderService;
 
-  // Thanh toán bằng Momo
+  // Thanh toán bằng Momo (kiểm tra đúng chủ đơn hàng)
   @Test
-  @WithMockUser
+  @WithMockUser(username = "u1", roles = "CUSTOMER")
   void payWithMomo_success() throws Exception {
 
     OrderDTO order =
@@ -51,7 +51,7 @@ class MomoControllerTest {
             .resultCode(0)
             .build();
 
-    Mockito.when(orderService.getOrderByOrderCode("ORD123")).thenReturn(order);
+    Mockito.when(orderService.getOrderByOrderCodeForMomoPayment("ORD123", "u1")).thenReturn(order);
 
     Mockito.when(momoService.createPayment(order)).thenReturn(response);
 
@@ -62,12 +62,10 @@ class MomoControllerTest {
         .andExpect(jsonPath("$.resultCode").value(0));
   }
 
-  // Xử lý thanh toán thành công
+  // Redirect resultCode=0 chỉ điều hướng về trạng thái pending, KHÔNG tự đánh dấu đã thanh toán
   @Test
   @WithMockUser
-  void redirect_success_flow() throws Exception {
-
-    Mockito.when(momoService.handleSuccessfulPayment(Mockito.any())).thenReturn(true);
+  void redirect_success_flow_redirectsPendingWithoutMutatingPayment() throws Exception {
 
     mockMvc
         .perform(
@@ -81,21 +79,22 @@ class MomoControllerTest {
             header()
                 .string(
                     "Location",
-                    "http://localhost:5173/order-result?result=successful&&orderCode=ORD123"));
+                    "http://localhost:5173/order-result?result=pending&orderCode=ORD123"));
+
+    Mockito.verifyNoInteractions(momoService);
   }
 
-  // Xử lý thanh toán thất bại
+  // Redirect thiếu orderId điều hướng về trang chủ, không gọi xử lý thanh toán
   @Test
   @WithMockUser
-  void redirect_fail_flow() throws Exception {
-
-    Mockito.when(momoService.handleSuccessfulPayment(Mockito.any())).thenReturn(false);
+  void redirect_missingOrderId_redirectsHomeWithoutMutatingPayment() throws Exception {
 
     mockMvc
-        .perform(
-            get("/api/payment/momo/redirect").param("resultCode", "0").param("orderId", "ORD404"))
+        .perform(get("/api/payment/momo/redirect").param("resultCode", "0"))
         .andExpect(status().isFound())
-        .andExpect(header().string("Location", "http://localhost:5173/order-result?result=fail"));
+        .andExpect(header().string("Location", "http://localhost:5173/"));
+
+    Mockito.verifyNoInteractions(momoService);
   }
 
   // Xử lý khi hủy thanh toán
@@ -107,5 +106,7 @@ class MomoControllerTest {
         .perform(get("/api/payment/momo/redirect").param("resultCode", "1"))
         .andExpect(status().isFound())
         .andExpect(header().string("Location", "http://localhost:5173/"));
+
+    Mockito.verifyNoInteractions(momoService);
   }
 }

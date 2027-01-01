@@ -1,7 +1,6 @@
 package com.bookstore.backend.integration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -11,6 +10,7 @@ import com.bookstore.backend.entities.Address;
 import com.bookstore.backend.entities.User;
 import com.bookstore.backend.repository.AddressRepository;
 import com.bookstore.backend.repository.UserRepository;
+import com.bookstore.backend.utils.JwtUtils;
 import com.bookstore.backend.utils.ValidationUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.transaction.Transactional;
@@ -37,9 +37,12 @@ class AddressIntegrationTest {
 
   @Autowired private AddressRepository addressRepository;
 
+  @Autowired private JwtUtils jwtUtils;
+
   @Autowired private ObjectMapper objectMapper;
 
   private User user;
+  private String bearerToken;
 
   @BeforeEach
   void setup() {
@@ -50,13 +53,14 @@ class AddressIntegrationTest {
         User.builder()
             .fullname("Nguyen Van A")
             .email("user@example.com")
-            .password("123456")
+            .password("$2a$10$secretHashShouldNeverLeak")
             .role(3)
             .status(1)
             .createdAt(LocalDateTime.now())
             .build();
 
-    userRepository.save(user);
+    user = userRepository.save(user);
+    bearerToken = "Bearer " + jwtUtils.generateToken(user);
   }
 
   // Thêm
@@ -81,11 +85,13 @@ class AddressIntegrationTest {
       mockMvc
           .perform(
               post("/api/address")
-                  .with(csrf())
+                  .header("Authorization", bearerToken)
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(objectMapper.writeValueAsString(dto)))
           .andExpect(status().isOk())
-          .andExpect(jsonPath("$.fullname").value("Nguyen Van B"));
+          .andExpect(jsonPath("$.fullname").value("Nguyen Van B"))
+          .andExpect(jsonPath("$.userId").value(user.getId()))
+          .andExpect(jsonPath("$.user").doesNotExist());
 
       assertEquals(1, addressRepository.count());
     }
@@ -108,9 +114,10 @@ class AddressIntegrationTest {
     addressRepository.save(address);
 
     mockMvc
-        .perform(get("/api/address/{userId}", user.getId()))
+        .perform(get("/api/address/{userId}", user.getId()).header("Authorization", bearerToken))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].city").value("HN"));
+        .andExpect(jsonPath("$[0].city").value("HN"))
+        .andExpect(jsonPath("$[0].user").doesNotExist());
   }
 
   // Lấy một
@@ -130,9 +137,12 @@ class AddressIntegrationTest {
     addressRepository.save(address);
 
     mockMvc
-        .perform(get("/api/address/{userId}/{id}", user.getId(), address.getId()))
+        .perform(
+            get("/api/address/{userId}/{id}", user.getId(), address.getId())
+                .header("Authorization", bearerToken))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.city").value("DN"));
+        .andExpect(jsonPath("$.city").value("DN"))
+        .andExpect(jsonPath("$.user").doesNotExist());
   }
 
   // Cập nhật
@@ -168,7 +178,7 @@ class AddressIntegrationTest {
       mockMvc
           .perform(
               put("/api/address/{id}", address.getId())
-                  .with(csrf())
+                  .header("Authorization", bearerToken)
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(objectMapper.writeValueAsString(update)))
           .andExpect(status().isOk())
@@ -193,7 +203,7 @@ class AddressIntegrationTest {
     addressRepository.save(address);
 
     mockMvc
-        .perform(delete("/api/address/{id}", address.getId()).with(csrf()))
+        .perform(delete("/api/address/{id}", address.getId()).header("Authorization", bearerToken))
         .andExpect(status().isNoContent());
 
     assertEquals(0, addressRepository.count());

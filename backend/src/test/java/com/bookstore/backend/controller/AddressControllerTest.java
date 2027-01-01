@@ -6,7 +6,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.bookstore.backend.dto.AddressDTO;
-import com.bookstore.backend.entities.Address;
 import com.bookstore.backend.service.AddressService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -32,7 +31,6 @@ class AddressControllerTest {
   @Autowired private ObjectMapper objectMapper;
 
   private AddressDTO dto;
-  private Address address;
 
   private final String USER_ID = "user123";
   private final String ADDRESS_ID = "addr1";
@@ -50,17 +48,27 @@ class AddressControllerTest {
             .city("HCM")
             .userId(USER_ID)
             .build();
+  }
 
-    address = new Address();
-    address.setId(ADDRESS_ID);
+  // Lấy các địa chỉ của chính tài khoản đăng nhập (/me)
+  @Test
+  @WithMockUser(username = "user123", roles = "CUSTOMER")
+  void getMyAddresses_shouldReturnList() throws Exception {
+    Mockito.when(addressService.getAddressesByUserId(USER_ID)).thenReturn(List.of(dto));
+
+    mockMvc
+        .perform(get("/api/address/me"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(ADDRESS_ID))
+        .andExpect(jsonPath("$[0].userId").value(USER_ID));
   }
 
   // Lấy các địa chỉ của người dùng
   @Test
-  @WithMockUser
+  @WithMockUser(username = "user123", roles = "CUSTOMER")
   void getAddressesByUserId_shouldReturnList() throws Exception {
 
-    Mockito.when(addressService.getAddressesByUserId(USER_ID)).thenReturn(List.of(address));
+    Mockito.when(addressService.getAddressesByUserId(USER_ID)).thenReturn(List.of(dto));
 
     mockMvc
         .perform(get("/api/address/{userId}", USER_ID))
@@ -70,10 +78,10 @@ class AddressControllerTest {
 
   // Lấy địa chỉ theo id
   @Test
-  @WithMockUser
+  @WithMockUser(username = "user123", roles = "CUSTOMER")
   void getAddressByIdAndUserId_shouldReturnAddress() throws Exception {
 
-    Mockito.when(addressService.getAddressByIdAndUserId(ADDRESS_ID, USER_ID)).thenReturn(address);
+    Mockito.when(addressService.getAddressByIdAndUserId(ADDRESS_ID, USER_ID)).thenReturn(dto);
 
     mockMvc
         .perform(get("/api/address/{userId}/{id}", USER_ID, ADDRESS_ID))
@@ -83,10 +91,11 @@ class AddressControllerTest {
 
   // Thêm địa chỉ
   @Test
-  @WithMockUser
+  @WithMockUser(username = "user123", roles = "CUSTOMER")
   void createAddress_shouldReturnCreatedAddress() throws Exception {
 
-    Mockito.when(addressService.createAddress(Mockito.any(AddressDTO.class))).thenReturn(address);
+    Mockito.when(addressService.createAddress(Mockito.eq(USER_ID), Mockito.any(AddressDTO.class)))
+        .thenReturn(dto);
 
     mockMvc
         .perform(
@@ -100,12 +109,13 @@ class AddressControllerTest {
 
   // Cập nhật địa chỉ
   @Test
-  @WithMockUser
+  @WithMockUser(username = "user123", roles = "CUSTOMER")
   void updateAddress_shouldReturnUpdatedAddress() throws Exception {
 
     Mockito.when(
-            addressService.updateAddress(Mockito.eq(ADDRESS_ID), Mockito.any(AddressDTO.class)))
-        .thenReturn(address);
+            addressService.updateAddress(
+                Mockito.eq(ADDRESS_ID), Mockito.eq(USER_ID), Mockito.any(AddressDTO.class)))
+        .thenReturn(dto);
 
     mockMvc
         .perform(
@@ -119,10 +129,10 @@ class AddressControllerTest {
 
   // Xóa địa chỉ
   @Test
-  @WithMockUser
+  @WithMockUser(username = "user123", roles = "CUSTOMER")
   void deleteAddress_shouldReturnNoContent() throws Exception {
 
-    Mockito.doNothing().when(addressService).deleteAddress(ADDRESS_ID);
+    Mockito.doNothing().when(addressService).deleteAddress(ADDRESS_ID, USER_ID);
 
     mockMvc
         .perform(delete("/api/address/{id}", ADDRESS_ID).with(csrf()))

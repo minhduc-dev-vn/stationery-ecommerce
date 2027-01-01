@@ -61,6 +61,39 @@ class UserControllerTest {
         .build();
   }
 
+  // Lấy hồ sơ cá nhân (/me)
+  @Test
+  @WithMockUser(username = "u1", roles = "CUSTOMER")
+  void getMyProfile_shouldReturnUserWithoutPassword() throws Exception {
+    Mockito.when(userService.getProfile("u1")).thenReturn(mockUserDTO());
+
+    mockMvc
+        .perform(get("/api/user/me"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value("u1"))
+        .andExpect(jsonPath("$.email").value("user@test.com"))
+        .andExpect(jsonPath("$.password").doesNotExist());
+  }
+
+  // Cập nhật hồ sơ cá nhân (/me)
+  @Test
+  @WithMockUser(username = "u1", roles = "CUSTOMER")
+  void updateMyProfile_shouldReturnUpdatedUserWithoutPassword() throws Exception {
+    UserDTO updated = mockUserDTO();
+    updated.setFullname("Updated Self");
+    Mockito.when(userService.updateProfile(eq("u1"), any())).thenReturn(updated);
+
+    mockMvc
+        .perform(
+            put("/api/user/me")
+                .with(csrf())
+                .contentType("application/json")
+                .content("{\"fullname\":\"Updated Self\",\"email\":\"user@test.com\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.fullname").value("Updated Self"))
+        .andExpect(jsonPath("$.password").doesNotExist());
+  }
+
   // Lấy tất cả khách hàng
   @Test
   @WithMockUser

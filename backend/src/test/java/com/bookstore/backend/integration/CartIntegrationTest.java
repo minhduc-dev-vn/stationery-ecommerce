@@ -1,12 +1,12 @@
 package com.bookstore.backend.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.bookstore.backend.entities.*;
 import com.bookstore.backend.repository.*;
+import com.bookstore.backend.utils.JwtUtils;
 import jakarta.transaction.Transactional;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -22,7 +21,6 @@ import org.springframework.test.web.servlet.MockMvc;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
-@WithMockUser
 class CartIntegrationTest {
 
   @Autowired private MockMvc mockMvc;
@@ -34,8 +32,10 @@ class CartIntegrationTest {
   @Autowired private OrderDetailRepository orderDetailRepository;
   @Autowired private ProductImageRepository productImageRepository;
   @Autowired private CartItemRepository cartItemRepository;
+  @Autowired private JwtUtils jwtUtils;
 
   private User user;
+  private String bearerToken;
   private Product product;
   private Cart cart;
   private CartItem item;
@@ -62,6 +62,7 @@ class CartIntegrationTest {
                 .role(3)
                 .status(1)
                 .build());
+    bearerToken = "Bearer " + jwtUtils.generateToken(user);
 
     brand = brandRepository.save(Brand.builder().name("Nét Mực").slug("net-muc").build());
 
@@ -95,10 +96,10 @@ class CartIntegrationTest {
     mockMvc
         .perform(
             post("/api/cart")
+                .header("Authorization", bearerToken)
                 .param("userId", user.getId())
                 .param("productId", product.getId())
-                .param("quantity", "2")
-                .with(csrf()))
+                .param("quantity", "2"))
         .andExpect(status().isOk());
 
     CartItem updated =
@@ -114,10 +115,10 @@ class CartIntegrationTest {
     mockMvc
         .perform(
             post("/api/cart")
+                .header("Authorization", bearerToken)
                 .param("userId", user.getId())
                 .param("productId", product.getId())
-                .param("quantity", "4")
-                .with(csrf()))
+                .param("quantity", "4"))
         .andExpect(status().isOk());
 
     CartItem created =
@@ -137,10 +138,10 @@ class CartIntegrationTest {
     mockMvc
         .perform(
             post("/api/cart")
+                .header("Authorization", bearerToken)
                 .param("userId", user.getId())
                 .param("productId", product.getId())
-                .param("quantity", "10")
-                .with(csrf()))
+                .param("quantity", "10"))
         .andExpect(status().isOk());
 
     CartItem updated =
@@ -170,10 +171,10 @@ class CartIntegrationTest {
     mockMvc
         .perform(
             post("/api/cart")
+                .header("Authorization", bearerToken)
                 .param("userId", user.getId())
                 .param("productId", outOfStock.getId())
-                .param("quantity", "1")
-                .with(csrf()))
+                .param("quantity", "1"))
         .andExpect(status().isConflict());
 
     assertThat(cartItemRepository.findByCartIdAndProductId(cart.getId(), outOfStock.getId()))
@@ -183,7 +184,10 @@ class CartIntegrationTest {
   @Test
   void updateCartItemQuantity_shouldUpdateQuantity() throws Exception {
     mockMvc
-        .perform(put("/api/cart/item/{id}", item.getId()).param("quantity", "7").with(csrf()))
+        .perform(
+            put("/api/cart/item/{id}", item.getId())
+                .header("Authorization", bearerToken)
+                .param("quantity", "7"))
         .andExpect(status().isOk());
 
     CartItem updated = cartItemRepository.findById(item.getId()).orElseThrow();
@@ -193,7 +197,10 @@ class CartIntegrationTest {
   @Test
   void updateCartItemQuantity_shouldDeleteWhenZero() throws Exception {
     mockMvc
-        .perform(put("/api/cart/item/{id}", item.getId()).param("quantity", "0").with(csrf()))
+        .perform(
+            put("/api/cart/item/{id}", item.getId())
+                .header("Authorization", bearerToken)
+                .param("quantity", "0"))
         .andExpect(status().isOk());
 
     assertThat(cartItemRepository.findById(item.getId())).isEmpty();
@@ -202,7 +209,7 @@ class CartIntegrationTest {
   @Test
   void removeItemFromCart_shouldDeleteItem() throws Exception {
     mockMvc
-        .perform(delete("/api/cart/item/{id}", item.getId()).with(csrf()))
+        .perform(delete("/api/cart/item/{id}", item.getId()).header("Authorization", bearerToken))
         .andExpect(status().isOk());
 
     assertThat(cartItemRepository.findById(item.getId())).isNotPresent();

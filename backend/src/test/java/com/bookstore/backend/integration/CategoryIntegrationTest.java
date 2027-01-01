@@ -30,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
-@WithMockUser
+@WithMockUser(roles = "ADMIN")
 class CategoryIntegrationTest {
 
   @Autowired private MockMvc mockMvc;

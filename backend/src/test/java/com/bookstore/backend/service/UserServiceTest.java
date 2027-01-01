@@ -10,6 +10,7 @@ import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.bookstore.backend.dto.UpdateProfileRequest;
 import com.bookstore.backend.dto.UserDTO;
 import com.bookstore.backend.entities.User;
 import com.bookstore.backend.repository.AddressRepository;
@@ -155,6 +156,7 @@ class UserServiceTest {
     when(userRepository.findById("u1")).thenReturn(Optional.of(admin));
     when(userRepository.findByEmail("new@gmail.com")).thenReturn(Optional.empty());
     when(passwordEncoder.encode("654321")).thenReturn("ENCODED");
+    when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
     UserDTO dto =
         UserDTO.builder()
@@ -221,5 +223,25 @@ class UserServiceTest {
     when(userRepository.findById("u1")).thenReturn(Optional.empty());
 
     assertThrows(EntityNotFoundException.class, () -> userService.deleteUser("u1"));
+  }
+
+  // Cập nhật thông tin cá nhân không làm thay đổi role hoặc status
+  @Test
+  void testUpdateProfile_PreservesRoleAndStatus() {
+    when(userRepository.findById("u2")).thenReturn(Optional.of(customer));
+    when(userRepository.findByEmail("customer-new@gmail.com")).thenReturn(Optional.empty());
+    when(passwordEncoder.encode("newpass123")).thenReturn("$2a$10$encoded");
+    when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+    UpdateProfileRequest request =
+        new UpdateProfileRequest("Customer Updated", "customer-new@gmail.com", "newpass123");
+
+    UserDTO result = userService.updateProfile("u2", request);
+
+    assertEquals("Customer Updated", result.getFullname());
+    assertEquals("customer-new@gmail.com", result.getEmail());
+    assertEquals(3, result.getRole());
+    assertEquals(1, result.getStatus());
+    assertNull(result.getPassword());
   }
 }

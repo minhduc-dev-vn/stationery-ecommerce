@@ -1,7 +1,6 @@
 package com.bookstore.backend.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -10,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.bookstore.backend.entities.*;
 import com.bookstore.backend.repository.*;
+import com.bookstore.backend.utils.JwtUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
@@ -23,7 +23,6 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -31,11 +30,11 @@ import org.springframework.test.web.servlet.MvcResult;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@WithMockUser
 class OrderIntegrationTest {
 
   @Autowired private MockMvc mockMvc;
   @Autowired private ObjectMapper mapper;
+  @Autowired private JwtUtils jwtUtils;
 
   @Autowired private UserRepository userRepository;
   @Autowired private CategoryRepository categoryRepository;
@@ -51,6 +50,9 @@ class OrderIntegrationTest {
   @MockBean private com.bookstore.backend.service.MomoService momoService;
 
   private User user;
+  private User adminUser;
+  private String customerBearer;
+  private String adminBearer;
   private Product pen;
   private Product paperA4;
   private Cart cart;
@@ -81,6 +83,19 @@ class OrderIntegrationTest {
                 .role(3)
                 .status(1)
                 .build());
+
+    adminUser =
+        userRepository.save(
+            User.builder()
+                .email("admin@gocbut.vn")
+                .fullname("Quản Trị Viên")
+                .password("pass123")
+                .role(0)
+                .status(1)
+                .build());
+
+    customerBearer = "Bearer " + jwtUtils.generateToken(user);
+    adminBearer = "Bearer " + jwtUtils.generateToken(adminUser);
 
     Brand netMuc =
         brandRepository.save(
@@ -178,7 +193,7 @@ class OrderIntegrationTest {
         mockMvc
             .perform(
                 post("/api/order/user/{userId}", user.getId())
-                    .with(csrf())
+                    .header("Authorization", customerBearer)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(mapper.writeValueAsString(payload)))
             .andExpect(status().isOk())
@@ -216,9 +231,9 @@ class OrderIntegrationTest {
     penInDb.setDiscount(0L);
     productRepository.save(penInDb);
 
-    // Đọc lại đơn cũ phải giữ nguyên giá trị và snapshot lúc mua
+    // Đọc lại đơn cũ bằng JWT của chính khách hàng phải giữ nguyên giá trị và snapshot lúc mua
     mockMvc
-        .perform(get("/api/order/{id}", orderId))
+        .perform(get("/api/order/{id}", orderId).header("Authorization", customerBearer))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.total").value(98000))
         .andExpect(jsonPath("$.items[0].name").value("Bút gel xanh 0,5 mm"))
@@ -227,14 +242,17 @@ class OrderIntegrationTest {
         .andExpect(jsonPath("$.items[0].price").value(10000))
         .andExpect(jsonPath("$.items[0].discount").value(1000));
 
-    // Chuyển trạng thái sang 3 (Giao thành công) và kiểm tra doanh thu/số lượng bán
+    // Chuyển trạng thái sang 3 (Giao thành công) và kiểm tra doanh thu/số lượng bán bằng ADMIN
     mockMvc
-        .perform(put("/api/order/{id}", orderId).param("status", "3").with(csrf()))
+        .perform(
+            put("/api/order/{id}", orderId)
+                .header("Authorization", adminBearer)
+                .param("status", "3"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value(3));
 
     mockMvc
-        .perform(get("/api/order/statistics"))
+        .perform(get("/api/order/statistics").header("Authorization", adminBearer))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.totalRevenue").value(98000))
         .andExpect(jsonPath("$.todayRevenue").value(98000))
@@ -265,7 +283,7 @@ class OrderIntegrationTest {
     mockMvc
         .perform(
             post("/api/order/user/{userId}", user.getId())
-                .with(csrf())
+                .header("Authorization", customerBearer)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(payload)))
         .andExpect(status().isBadRequest());
@@ -297,7 +315,7 @@ class OrderIntegrationTest {
     mockMvc
         .perform(
             post("/api/order/user/{userId}", user.getId())
-                .with(csrf())
+                .header("Authorization", customerBearer)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(payload)))
         .andExpect(status().isBadRequest());
@@ -323,7 +341,7 @@ class OrderIntegrationTest {
         mockMvc
             .perform(
                 post("/api/order/user/{userId}", user.getId())
-                    .with(csrf())
+                    .header("Authorization", customerBearer)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(mapper.writeValueAsString(payload)))
             .andExpect(status().isOk())
@@ -335,14 +353,20 @@ class OrderIntegrationTest {
 
     // Hủy lần 1 -> hoàn 2 ram (23 -> 25)
     mockMvc
-        .perform(put("/api/order/{id}", orderId).param("status", "4").with(csrf()))
+        .perform(
+            put("/api/order/{id}", orderId)
+                .header("Authorization", adminBearer)
+                .param("status", "4"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value(4));
     assertThat(productRepository.findById(paperA4.getId()).orElseThrow().getStock()).isEqualTo(25);
 
     // Gửi hủy lần 2 -> không cộng trùng
     mockMvc
-        .perform(put("/api/order/{id}", orderId).param("status", "4").with(csrf()))
+        .perform(
+            put("/api/order/{id}", orderId)
+                .header("Authorization", adminBearer)
+                .param("status", "4"))
         .andExpect(status().isOk());
     assertThat(productRepository.findById(paperA4.getId()).orElseThrow().getStock()).isEqualTo(25);
   }
@@ -362,7 +386,7 @@ class OrderIntegrationTest {
     mockMvc
         .perform(
             post("/api/order/user/{userId}", user.getId())
-                .with(csrf())
+                .header("Authorization", customerBearer)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(payload)))
         .andExpect(status().isOk())
@@ -406,7 +430,7 @@ class OrderIntegrationTest {
     order = orderRepository.save(order);
 
     mockMvc
-        .perform(get("/api/order/{id}", order.getId()))
+        .perform(get("/api/order/{id}", order.getId()).header("Authorization", customerBearer))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.orderCode").value("GET1"))
         .andExpect(jsonPath("$.items[0].productId").value(pen.getId()))
@@ -446,7 +470,11 @@ class OrderIntegrationTest {
             .build());
 
     mockMvc
-        .perform(get("/api/order").param("page", "1").param("limit", "10"))
+        .perform(
+            get("/api/order")
+                .header("Authorization", adminBearer)
+                .param("page", "1")
+                .param("limit", "10"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.orders").isArray())
         .andExpect(jsonPath("$.total").value(2));

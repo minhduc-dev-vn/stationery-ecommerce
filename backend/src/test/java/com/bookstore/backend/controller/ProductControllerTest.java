@@ -173,6 +173,23 @@ class ProductControllerTest {
   }
 
   @Test
+  @WithMockUser(roles = "WAREHOUSE_STAFF")
+  void updateStock_shouldReturnUpdatedStock() throws Exception {
+    Mockito.when(productService.updateProductStock("p1", 120))
+        .thenReturn(Product.builder().id("p1").stock(120).build());
+
+    mockMvc
+        .perform(
+            patch("/api/product/stock/{id}", "p1")
+                .with(csrf())
+                .contentType("application/json")
+                .content("{\"stock\":120}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value("p1"))
+        .andExpect(jsonPath("$.stock").value(120));
+  }
+
+  @Test
   @WithMockUser
   void updateStatus_shouldReturnUpdatedStatus() throws Exception {
     Mockito.when(productService.updateProductStatus("p1", 0))

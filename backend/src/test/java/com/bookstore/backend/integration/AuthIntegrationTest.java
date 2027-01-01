@@ -147,6 +147,19 @@ class AuthIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.email").value("user@gmail.com"))
         .andExpect(jsonPath("$.fullname").value("Nguyen Van A"))
-        .andExpect(jsonPath("$.role").value(3));
+        .andExpect(jsonPath("$.role").value(3))
+        .andExpect(jsonPath("$.password").doesNotExist());
+  }
+
+  // /logout yêu cầu token hợp lệ
+  @Test
+  void testLogoutRequiresTokenAndReturns200() throws Exception {
+    mockMvc.perform(post("/api/auth/logout")).andExpect(status().isUnauthorized());
+
+    String jwt = jwtUtils.generateToken(user);
+    mockMvc
+        .perform(post("/api/auth/logout").header("Authorization", "Bearer " + jwt))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.message").exists());
   }
 }

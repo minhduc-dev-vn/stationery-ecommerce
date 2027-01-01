@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
-@WithMockUser
+@WithMockUser(roles = "ADMIN")
 public class UserIntegrationTest {
 
   @Autowired private MockMvc mockMvc;
@@ -108,23 +108,23 @@ public class UserIntegrationTest {
 
   @Test
   void createUser_success() throws Exception {
-    UserDTO dto =
-        UserDTO.builder()
-            .email("new@mail.com")
-            .fullname("New User")
-            .password("123456")
-            .role(3)
-            .status(1)
-            .build();
+    String payload =
+        """
+        {
+          "email": "new@mail.com",
+          "fullname": "New User",
+          "password": "123456",
+          "role": 3,
+          "status": 1
+        }
+        """;
 
     mockMvc
         .perform(
-            post("/api/user")
-                .with(csrf())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(dto)))
+            post("/api/user").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(payload))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.email").value("new@mail.com"));
+        .andExpect(jsonPath("$.email").value("new@mail.com"))
+        .andExpect(jsonPath("$.password").doesNotExist());
   }
 
   @Test
@@ -159,14 +159,18 @@ public class UserIntegrationTest {
 
   @Test
   void createUser_passwordTooShort() throws Exception {
-    UserDTO dto = UserDTO.builder().email("new@mail.com").fullname("Short").password("123").build();
+    String payload =
+        """
+        {
+          "email": "new@mail.com",
+          "fullname": "Short",
+          "password": "123"
+        }
+        """;
 
     mockMvc
         .perform(
-            post("/api/user")
-                .with(csrf())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsString(dto)))
+            post("/api/user").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(payload))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.message").value("Mật khẩu phải có ít nhất 6 ký tự"));
   }

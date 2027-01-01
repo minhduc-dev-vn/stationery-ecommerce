@@ -30,6 +30,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.ActiveProfiles;
 
 @ExtendWith(MockitoExtension.class)
@@ -174,5 +175,60 @@ class OrderService_UpdateOrderStatusTest {
     doThrow(new RuntimeException("Refund failed")).when(momoService).refundPayment(anyMap());
 
     assertThrows(RuntimeException.class, () -> orderService.updateOrderStatus("o1", 4));
+  }
+
+  @Test
+  void testCancelOrderByCustomer_CodPendingRestocks() {
+    order.setStatus(0);
+    order.setPaymethod("cod");
+    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
+    when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+    OrderDTO result = orderService.cancelOrderByCustomer("o1", "u1");
+
+    assertEquals(4, result.getStatus());
+    assertEquals(13, product.getStock());
+    verify(productRepository).save(product);
+  }
+
+  @Test
+  void testCancelOrderByCustomer_DifferentOwnerDenied() {
+    order.setStatus(0);
+    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
+
+    assertThrows(
+        AccessDeniedException.class, () -> orderService.cancelOrderByCustomer("o1", "u-other"));
+  }
+
+  @Test
+  void testCancelOrderByCustomer_ConfirmedOrderRejected() {
+    order.setStatus(1);
+    order.setPaymethod("cod");
+    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
+
+    assertThrows(IllegalStateException.class, () -> orderService.cancelOrderByCustomer("o1", "u1"));
+  }
+
+  @Test
+  void testGetOrderByIdForUser_DifferentOwnerDenied() {
+    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
+
+    assertThrows(AccessDeniedException.class, () -> orderService.getOrderByIdForUser("o1", "u2"));
+  }
+
+  @Test
+  void testGetOrderByOrderCodeForMomoPayment_RejectsOtherOwnerAndNonPending() {
+    order.setPaymethod("momo");
+    order.setStatus(-1);
+    when(orderRepository.findByOrderCode("ORD123")).thenReturn(Optional.of(order));
+
+    assertThrows(
+        AccessDeniedException.class,
+        () -> orderService.getOrderByOrderCodeForMomoPayment("ORD123", "u2"));
+
+    order.setStatus(0);
+    assertThrows(
+        IllegalStateException.class,
+        () -> orderService.getOrderByOrderCodeForMomoPayment("ORD123", "u1"));
   }
 }

@@ -26,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
-@WithMockUser
+@WithMockUser(roles = "ADMIN")
 public class PaymentIntegrationTest {
 
   @Autowired private MockMvc mockMvc;

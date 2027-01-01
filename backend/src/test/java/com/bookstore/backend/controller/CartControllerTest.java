@@ -28,7 +28,16 @@ class CartControllerTest {
 
   // ---------------- GET CART ----------------
   @Test
-  @WithMockUser
+  @WithMockUser(username = "u1", roles = "CUSTOMER")
+  void getMyCart_shouldReturnCart() throws Exception {
+    CartDTO mockCart = new CartDTO();
+    Mockito.when(cartService.getCartByUserId("u1")).thenReturn(mockCart);
+
+    mockMvc.perform(get("/api/cart/me")).andExpect(status().isOk());
+  }
+
+  @Test
+  @WithMockUser(username = "u1", roles = "CUSTOMER")
   void getCartByUserId_shouldReturnCart() throws Exception {
 
     CartDTO mockCart = new CartDTO();
@@ -39,7 +48,7 @@ class CartControllerTest {
 
   // Thêm sản phẩm vào giỏ hàng
   @Test
-  @WithMockUser
+  @WithMockUser(username = "u1", roles = "CUSTOMER")
   void addItemToCart_shouldReturnOk() throws Exception {
 
     Mockito.doNothing().when(cartService).addItemToCart("u1", "p1", 2);
@@ -56,10 +65,10 @@ class CartControllerTest {
 
   // Cập nhật số lượng mua trong giỏ hàng
   @Test
-  @WithMockUser
+  @WithMockUser(username = "u1", roles = "CUSTOMER")
   void updateCartItemQuantity_shouldReturnOk() throws Exception {
 
-    Mockito.doNothing().when(cartService).updateCartItemQuantity("ci1", 5);
+    Mockito.doNothing().when(cartService).updateCartItemQuantity("ci1", "u1", 5);
 
     mockMvc
         .perform(put("/api/cart/item/{cartItemId}", "ci1").param("quantity", "5").with(csrf()))
@@ -68,10 +77,10 @@ class CartControllerTest {
 
   // Xóa sản phẩm khỏi giỏ hàng
   @Test
-  @WithMockUser
+  @WithMockUser(username = "u1", roles = "CUSTOMER")
   void removeItemFromCart_shouldReturnOk() throws Exception {
 
-    Mockito.doNothing().when(cartService).removeItemFromCart("ci1");
+    Mockito.doNothing().when(cartService).removeItemFromCart("ci1", "u1");
 
     mockMvc
         .perform(delete("/api/cart/item/{cartItemId}", "ci1").with(csrf()))

@@ -2,6 +2,7 @@ package com.bookstore.backend.controller;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -72,7 +73,7 @@ class OrderControllerTest {
   }
 
   @Test
-  @WithMockUser
+  @WithMockUser(roles = "ADMIN")
   void getAllOrders_shouldReturnOrders() throws Exception {
     Page<OrderDTO> page = new PageImpl<>(List.of(orderDTO));
 
@@ -97,7 +98,7 @@ class OrderControllerTest {
   }
 
   @Test
-  @WithMockUser
+  @WithMockUser(roles = "ADMIN")
   void getOrderById_shouldReturnOrder() throws Exception {
     Mockito.when(orderService.getOrderById("o1")).thenReturn(orderDTO);
 
@@ -108,7 +109,7 @@ class OrderControllerTest {
   }
 
   @Test
-  @WithMockUser
+  @WithMockUser(roles = "ADMIN")
   void updateOrderStatus_shouldUpdateStatus() throws Exception {
     orderDTO.setStatus(3);
     Mockito.when(orderService.updateOrderStatus("o1", 3)).thenReturn(orderDTO);
@@ -120,7 +121,7 @@ class OrderControllerTest {
   }
 
   @Test
-  @WithMockUser
+  @WithMockUser(username = "user1", roles = "CUSTOMER")
   void createOrder_shouldReturnCreatedOrder() throws Exception {
     Mockito.when(orderService.createOrder(Mockito.any(), Mockito.eq("user1"))).thenReturn(orderDTO);
 
@@ -136,7 +137,7 @@ class OrderControllerTest {
   }
 
   @Test
-  @WithMockUser
+  @WithMockUser(username = "user1", roles = "CUSTOMER")
   void getOrderByUserAndCode_shouldReturnOrder() throws Exception {
     Mockito.when(orderService.getOrderByUserAndCode("user1", "ORD001")).thenReturn(orderDTO);
 
@@ -147,7 +148,7 @@ class OrderControllerTest {
   }
 
   @Test
-  @WithMockUser
+  @WithMockUser(username = "user1", roles = "CUSTOMER")
   void getOrdersByUser_shouldReturnOrders() throws Exception {
     Page<OrderDTO> page = new PageImpl<>(List.of(orderDTO));
     Mockito.when(orderService.getOrdersByUserAndStatus("user1", 1, 12, null)).thenReturn(page);
@@ -159,7 +160,19 @@ class OrderControllerTest {
   }
 
   @Test
-  @WithMockUser
+  @WithMockUser(username = "user1", roles = "CUSTOMER")
+  void cancelMyOrder_shouldReturnCancelledOrder() throws Exception {
+    orderDTO.setStatus(4);
+    Mockito.when(orderService.cancelOrderByCustomer("o1", "user1")).thenReturn(orderDTO);
+
+    mockMvc
+        .perform(patch("/api/order/me/{id}/cancel", "o1").with(csrf()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value(4));
+  }
+
+  @Test
+  @WithMockUser(roles = "ADMIN")
   void getOrderStats_shouldReturnStats() throws Exception {
     Mockito.when(orderService.getTotalRevenue()).thenReturn(1000000L);
     Mockito.when(orderService.getTodayRevenue()).thenReturn(250000L);

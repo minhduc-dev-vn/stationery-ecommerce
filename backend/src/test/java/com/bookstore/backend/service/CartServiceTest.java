@@ -29,6 +29,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.ActiveProfiles;
 
 @ExtendWith(MockitoExtension.class)
@@ -221,13 +222,21 @@ class CartServiceTest {
   void testUpdateItem_NotFound() {
     when(cartItemRepository.findById("ci404")).thenReturn(Optional.empty());
     assertThrows(
-        EntityNotFoundException.class, () -> cartService.updateCartItemQuantity("ci404", 5));
+        EntityNotFoundException.class, () -> cartService.updateCartItemQuantity("ci404", "u1", 5));
+  }
+
+  @Test
+  void testUpdateItem_DifferentOwnerDenied() {
+    when(cartItemRepository.findById("ci1")).thenReturn(Optional.of(item));
+    assertThrows(
+        AccessDeniedException.class, () -> cartService.updateCartItemQuantity("ci1", "u2", 5));
+    verify(cartItemRepository, never()).save(any());
   }
 
   @Test
   void testUpdateItem_RemoveWhenQuantityZero() {
     when(cartItemRepository.findById("ci1")).thenReturn(Optional.of(item));
-    assertDoesNotThrow(() -> cartService.updateCartItemQuantity("ci1", 0));
+    assertDoesNotThrow(() -> cartService.updateCartItemQuantity("ci1", "u1", 0));
     verify(cartItemRepository).delete(item);
   }
 
@@ -236,7 +245,8 @@ class CartServiceTest {
     product.setStock(0);
     when(cartItemRepository.findById("ci1")).thenReturn(Optional.of(item));
 
-    assertThrows(IllegalStateException.class, () -> cartService.updateCartItemQuantity("ci1", 2));
+    assertThrows(
+        IllegalStateException.class, () -> cartService.updateCartItemQuantity("ci1", "u1", 2));
     verify(cartItemRepository, never()).save(any());
   }
 
@@ -245,7 +255,7 @@ class CartServiceTest {
     when(cartItemRepository.findById("ci1")).thenReturn(Optional.of(item));
     item.getProduct().setStock(5);
 
-    assertDoesNotThrow(() -> cartService.updateCartItemQuantity("ci1", 10));
+    assertDoesNotThrow(() -> cartService.updateCartItemQuantity("ci1", "u1", 10));
     assertEquals(5, item.getQuantity());
     verify(cartItemRepository).save(item);
   }
@@ -253,14 +263,14 @@ class CartServiceTest {
   @Test
   void testUpdateItem_ExceedMaxLimit() {
     when(cartItemRepository.findById("ci1")).thenReturn(Optional.of(item));
-    assertDoesNotThrow(() -> cartService.updateCartItemQuantity("ci1", 50));
+    assertDoesNotThrow(() -> cartService.updateCartItemQuantity("ci1", "u1", 50));
     assertEquals(15, item.getQuantity());
   }
 
   @Test
   void testUpdateItem_NormalUpdate() {
     when(cartItemRepository.findById("ci1")).thenReturn(Optional.of(item));
-    assertDoesNotThrow(() -> cartService.updateCartItemQuantity("ci1", 7));
+    assertDoesNotThrow(() -> cartService.updateCartItemQuantity("ci1", "u1", 7));
     assertEquals(7, item.getQuantity());
     verify(cartItemRepository).save(item);
   }
@@ -268,13 +278,21 @@ class CartServiceTest {
   @Test
   void testRemoveItem_NotFound() {
     when(cartItemRepository.findById("ci404")).thenReturn(Optional.empty());
-    assertThrows(EntityNotFoundException.class, () -> cartService.removeItemFromCart("ci404"));
+    assertThrows(
+        EntityNotFoundException.class, () -> cartService.removeItemFromCart("ci404", "u1"));
+  }
+
+  @Test
+  void testRemoveItem_DifferentOwnerDenied() {
+    when(cartItemRepository.findById("ci1")).thenReturn(Optional.of(item));
+    assertThrows(AccessDeniedException.class, () -> cartService.removeItemFromCart("ci1", "u2"));
+    verify(cartItemRepository, never()).delete(any());
   }
 
   @Test
   void testRemoveItem_Success() {
     when(cartItemRepository.findById("ci1")).thenReturn(Optional.of(item));
-    assertDoesNotThrow(() -> cartService.removeItemFromCart("ci1"));
+    assertDoesNotThrow(() -> cartService.removeItemFromCart("ci1", "u1"));
     verify(cartItemRepository).delete(item);
   }
 }

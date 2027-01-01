@@ -8,9 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.bookstore.backend.dto.LoginRequest;
 import com.bookstore.backend.dto.LoginResponse;
+import com.bookstore.backend.dto.RegisterRequest;
+import com.bookstore.backend.dto.UserDTO;
 import com.bookstore.backend.service.AuthService;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -34,7 +35,7 @@ class AuthControllerTest {
 
   private LoginRequest loginRequest;
   private LoginResponse loginResponse;
-  private Map<String, Object> mockUser;
+  private UserDTO mockUser;
 
   @BeforeEach
   void setup() {
@@ -51,11 +52,35 @@ class AuthControllerTest {
             .build();
 
     mockUser =
-        Map.of(
-            "id", "user123",
-            "email", "user@gmail.com",
-            "fullname", "Nguyen Van A",
-            "role", 3);
+        UserDTO.builder()
+            .id("user123")
+            .email("user@gmail.com")
+            .fullname("Nguyen Van A")
+            .role(3)
+            .status(1)
+            .build();
+  }
+
+  // Đăng ký tài khoản khách hàng
+  @Test
+  @WithMockUser
+  void register_shouldReturnCreatedUserWithoutPassword() throws Exception {
+    RegisterRequest registerRequest =
+        new RegisterRequest("Nguyen Van A", "user@gmail.com", "123456");
+
+    Mockito.when(authService.register(Mockito.any(RegisterRequest.class))).thenReturn(mockUser);
+
+    mockMvc
+        .perform(
+            post("/api/auth/register")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(registerRequest)))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.id").value("user123"))
+        .andExpect(jsonPath("$.email").value("user@gmail.com"))
+        .andExpect(jsonPath("$.role").value(3))
+        .andExpect(jsonPath("$.password").doesNotExist());
   }
 
   // Đăng nhập
@@ -85,19 +110,28 @@ class AuthControllerTest {
     mockMvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
   }
 
-  // Lấy thông tin tài khoản có token
+  // Lấy thông tin tài khoản đang được xác thực
   @Test
-  @WithMockUser
+  @WithMockUser(username = "user123", roles = "CUSTOMER")
   void getMe_withValidToken_shouldReturnUser() throws Exception {
 
-    String token = "mock-jwt-token";
-
-    Mockito.when(authService.getUserFromToken(token)).thenReturn(mockUser);
+    Mockito.when(authService.getCurrentUser("user123")).thenReturn(mockUser);
 
     mockMvc
-        .perform(get("/api/auth/me").header("Authorization", "Bearer " + token))
+        .perform(get("/api/auth/me"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.email").value("user@gmail.com"))
-        .andExpect(jsonPath("$.role").value(3));
+        .andExpect(jsonPath("$.role").value(3))
+        .andExpect(jsonPath("$.password").doesNotExist());
+  }
+
+  // Đăng xuất stateless
+  @Test
+  @WithMockUser(username = "user123", roles = "CUSTOMER")
+  void logout_shouldReturn200() throws Exception {
+    mockMvc
+        .perform(post("/api/auth/logout").with(csrf()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.message").exists());
   }
 }
