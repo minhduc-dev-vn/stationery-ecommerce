@@ -8,18 +8,19 @@ import lombok.NoArgsConstructor;
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-public class BookDTO {
+public class ProductDTO {
   private String id;
-  private String title;
-  private double price;
-  private double discount;
+  private String name;
   private String slug;
+  private String saleUnit;
+  private String specification;
+  private long price;
+  private long discount;
   private int stock;
   private int status;
   private String createdAt;
-  private AuthorDTO author;
-  private PublisherDTO publisher;
+  private BrandDTO brand;
   private CategoryDTO category;
   private long totalSold;
-  private List<ImageBookDTO> images;
+  private List<ProductImageDTO> images;
 }

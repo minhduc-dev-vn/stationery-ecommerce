@@ -53,11 +53,11 @@ public interface OrderRepository extends JpaRepository<Order, String> {
   List<Order> findByStatusAndCreatedAtBefore(Integer status, LocalDateTime createdAt);
 
   @Query("SELECT SUM(o.total) FROM Order o WHERE o.status = :status")
-  Double sumTotalByStatus(@Param("status") Integer status);
+  Long sumTotalByStatus(@Param("status") Integer status);
 
   @Query(
       "SELECT SUM(o.total) FROM Order o WHERE o.status = :status AND o.createdAt BETWEEN :start AND :end")
-  Double sumTotalByStatusAndCreatedAtBetween(
+  Long sumTotalByStatusAndCreatedAtBetween(
       @Param("status") Integer status,
       @Param("start") LocalDateTime start,
       @Param("end") LocalDateTime end);

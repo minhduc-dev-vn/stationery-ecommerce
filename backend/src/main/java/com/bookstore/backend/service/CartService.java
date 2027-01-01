@@ -2,17 +2,18 @@ package com.bookstore.backend.service;
 
 import com.bookstore.backend.dto.CartDTO;
 import com.bookstore.backend.dto.CartItemDTO;
-import com.bookstore.backend.entities.Book;
 import com.bookstore.backend.entities.Cart;
 import com.bookstore.backend.entities.CartItem;
-import com.bookstore.backend.entities.ImageBook;
+import com.bookstore.backend.entities.Product;
+import com.bookstore.backend.entities.ProductImage;
 import com.bookstore.backend.entities.User;
-import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CartItemRepository;
 import com.bookstore.backend.repository.CartRepository;
+import com.bookstore.backend.repository.ProductRepository;
 import com.bookstore.backend.repository.UserRepository;
 import jakarta.persistence.EntityNotFoundException;
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -22,24 +23,29 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CartService {
-  private final int max = 15;
+
+  private static final int MAX_QUANTITY = 15;
+  private static final Comparator<ProductImage> IMAGE_COMPARATOR =
+      Comparator.comparing(
+              ProductImage::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()))
+          .thenComparing(ProductImage::getId, Comparator.nullsLast(Comparator.naturalOrder()));
+
   private final CartRepository cartRepository;
   private final CartItemRepository cartItemRepository;
-  private final BookRepository bookRepository;
+  private final ProductRepository productRepository;
   private final UserRepository userRepository;
 
   public CartService(
       CartRepository cartRepository,
       CartItemRepository cartItemRepository,
-      BookRepository bookRepository,
+      ProductRepository productRepository,
       UserRepository userRepository) {
     this.cartRepository = cartRepository;
     this.cartItemRepository = cartItemRepository;
-    this.bookRepository = bookRepository;
+    this.productRepository = productRepository;
     this.userRepository = userRepository;
   }
 
-  // lấy giỏ hàng của customer dựa vào user id
   public CartDTO getCartByUserId(String userId) {
     Cart cart =
         cartRepository
@@ -47,25 +53,35 @@ public class CartService {
             .orElseThrow(() -> new EntityNotFoundException("Giỏ hàng không tìm thấy"));
 
     List<CartItemDTO> itemDTOs =
-        cart.getItems().stream()
-            .map(
-                item ->
-                    CartItemDTO.builder()
-                        .id(item.getId())
-                        .bookId(item.getBook().getId())
-                        .title(item.getBook().getTitle())
-                        .slug(item.getBook().getSlug())
-                        .images(
-                            item.getBook().getImages().stream()
-                                .sorted(Comparator.comparing(ImageBook::getCreatedAt))
-                                .map(ImageBook::getImage)
-                                .collect(Collectors.toList()))
-                        .price(item.getBook().getPrice())
-                        .discount(item.getBook().getDiscount())
-                        .stock(item.getBook().getStock())
-                        .quantity(item.getQuantity())
-                        .build())
-            .toList();
+        cart.getItems() == null
+            ? Collections.emptyList()
+            : cart.getItems().stream()
+                .map(
+                    item -> {
+                      Product product = item.getProduct();
+                      List<String> images =
+                          product.getImages() == null
+                              ? Collections.emptyList()
+                              : product.getImages().stream()
+                                  .sorted(IMAGE_COMPARATOR)
+                                  .map(ProductImage::getImage)
+                                  .collect(Collectors.toList());
+
+                      return CartItemDTO.builder()
+                          .id(item.getId())
+                          .productId(product.getId())
+                          .name(product.getName())
+                          .saleUnit(product.getSaleUnit())
+                          .specification(product.getSpecification())
+                          .slug(product.getSlug())
+                          .images(images)
+                          .price(product.getPrice() != null ? product.getPrice() : 0L)
+                          .discount(product.getDiscount() != null ? product.getDiscount() : 0L)
+                          .stock(product.getStock() != null ? product.getStock() : 0)
+                          .quantity(item.getQuantity())
+                          .build();
+                    })
+                .toList();
 
     return CartDTO.builder()
         .id(cart.getId())
@@ -75,20 +91,27 @@ public class CartService {
         .build();
   }
 
-  // thêm sản phẩm vào giỏ hàng
   @Transactional
-  public void addItemToCart(String userId, String bookId, int quantity) {
+  public void addItemToCart(String userId, String productId, int quantity) {
     User user =
         userRepository
             .findById(userId)
             .orElseThrow(() -> new EntityNotFoundException("Khách hàng không tìm thấy"));
-    Book book =
-        bookRepository
-            .findById(bookId)
-            .orElseThrow(() -> new EntityNotFoundException("Sách không tìm thấy"));
+    Product product =
+        productRepository
+            .findById(productId)
+            .orElseThrow(() -> new EntityNotFoundException("Sản phẩm không tìm thấy"));
 
     if (quantity <= 0) {
       throw new IllegalArgumentException("Số lượng mua phải lớn hơn 0");
+    }
+
+    if (!Integer.valueOf(1).equals(product.getStatus())) {
+      throw new IllegalStateException("Sản phẩm hiện không kinh doanh");
+    }
+
+    if (product.getStock() == null || product.getStock() <= 0) {
+      throw new IllegalStateException("Sản phẩm đã hết hàng");
     }
 
     Cart cart =
@@ -101,35 +124,32 @@ public class CartService {
                 });
 
     Optional<CartItem> existingItemOpt =
-        cartItemRepository.findByCartIdAndBookId(cart.getId(), bookId);
+        cartItemRepository.findByCartIdAndProductId(cart.getId(), productId);
 
     if (existingItemOpt.isPresent()) {
       CartItem existingItem = existingItemOpt.get();
       int newQuantity = existingItem.getQuantity() + quantity;
 
-      // Nếu vượt quá tồn kho, giới hạn bằng tồn kho
-      if (newQuantity > book.getStock()) {
+      if (newQuantity > product.getStock()) {
         throw new IllegalStateException("Số lượng hiện có không đủ");
       }
 
-      // Nếu vượt quá max, giới hạn bằng max
-      if (newQuantity > max) {
-        newQuantity = max;
+      if (newQuantity > MAX_QUANTITY) {
+        newQuantity = MAX_QUANTITY;
       }
 
       existingItem.setQuantity(newQuantity);
       cartItemRepository.save(existingItem);
     } else {
+      int finalQuantity = Math.min(quantity, Math.min(product.getStock(), MAX_QUANTITY));
 
-      int finalQuantity = Math.min(quantity, Math.min(book.getStock(), max));
-
-      CartItem newItem = CartItem.builder().cart(cart).book(book).quantity(finalQuantity).build();
+      CartItem newItem =
+          CartItem.builder().cart(cart).product(product).quantity(finalQuantity).build();
 
       cartItemRepository.save(newItem);
     }
   }
 
-  // cập nhật số lượng mua sản phẩm trong cart item
   @Transactional
   public void updateCartItemQuantity(String cartItemId, int quantity) {
     CartItem item =
@@ -138,26 +158,25 @@ public class CartService {
             .orElseThrow(
                 () -> new EntityNotFoundException("Sản phẩm trong giỏ hàng không tìm thấy"));
 
-    Book book = item.getBook();
-
     if (quantity <= 0) {
       cartItemRepository.delete(item);
       return;
     }
 
-    if (quantity > book.getStock()) {
-      quantity = book.getStock();
+    Product product = item.getProduct();
+    if (!Integer.valueOf(1).equals(product.getStatus())) {
+      throw new IllegalStateException("Sản phẩm hiện không kinh doanh");
     }
 
-    if (quantity > max) {
-      quantity = max;
+    if (product.getStock() == null || product.getStock() <= 0) {
+      throw new IllegalStateException("Sản phẩm đã hết hàng");
     }
 
-    item.setQuantity(quantity);
+    int finalQuantity = Math.min(quantity, Math.min(product.getStock(), MAX_QUANTITY));
+    item.setQuantity(finalQuantity);
     cartItemRepository.save(item);
   }
 
-  // xóa sản phẩm cart item khỏi cart
   @Transactional
   public void removeItemFromCart(String cartItemId) {
     CartItem item =

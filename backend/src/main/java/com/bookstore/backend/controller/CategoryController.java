@@ -49,8 +49,8 @@ public class CategoryController {
   }
 
   @GetMapping("/active")
-  public ResponseEntity<Map<String, Object>> getActiveCategoriesWithActiveBooks() {
-    List<Category> categories = categoryService.getActiveCategoriesWithActiveBooks();
+  public ResponseEntity<Map<String, Object>> getActiveCategoriesWithActiveProducts() {
+    List<Category> categories = categoryService.getActiveCategoriesWithActiveProducts();
     return ResponseEntity.ok(Map.of("categories", categories));
   }
 

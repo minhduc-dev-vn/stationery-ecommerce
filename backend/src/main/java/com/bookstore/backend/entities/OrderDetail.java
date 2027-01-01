@@ -27,20 +27,30 @@ public class OrderDetail {
   @GeneratedValue(strategy = GenerationType.UUID)
   private String id;
 
+  @Column(name = "product_name", nullable = false, length = 100)
+  private String productName;
+
+  @Column(name = "sale_unit", nullable = false, length = 20)
+  private String saleUnit;
+
+  @Column(nullable = false, length = 255)
+  private String specification;
+
   @Column(nullable = false)
   private Integer quantity;
 
   @Column(nullable = false)
-  private Double price;
+  private Long price;
 
+  @Builder.Default
   @Column(nullable = false)
-  private Double discount;
+  private Long discount = 0L;
 
   @ManyToOne
-  @JoinColumn(name = "bookId", nullable = false)
-  private Book book;
+  @JoinColumn(name = "product_id", nullable = false)
+  private Product product;
 
   @ManyToOne
-  @JoinColumn(name = "orderId", nullable = false)
+  @JoinColumn(name = "order_id", nullable = false)
   private Order order;
 }

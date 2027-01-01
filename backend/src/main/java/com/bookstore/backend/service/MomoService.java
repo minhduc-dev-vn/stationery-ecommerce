@@ -3,15 +3,15 @@ package com.bookstore.backend.service;
 import com.bookstore.backend.dto.MomoRequest;
 import com.bookstore.backend.dto.MomoResponse;
 import com.bookstore.backend.dto.OrderDTO;
-import com.bookstore.backend.entities.Book;
 import com.bookstore.backend.entities.Cart;
 import com.bookstore.backend.entities.Order;
 import com.bookstore.backend.entities.OrderDetail;
 import com.bookstore.backend.entities.Payment;
-import com.bookstore.backend.repository.BookRepository;
+import com.bookstore.backend.entities.Product;
 import com.bookstore.backend.repository.CartRepository;
 import com.bookstore.backend.repository.OrderRepository;
 import com.bookstore.backend.repository.PaymentRepository;
+import com.bookstore.backend.repository.ProductRepository;
 import jakarta.persistence.EntityNotFoundException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -50,25 +50,25 @@ public class MomoService {
 
   private final OrderRepository orderRepository;
   private final CartRepository cartRepository;
-  private final BookRepository bookRepository;
+  private final ProductRepository productRepository;
   private final PaymentRepository paymentRepository;
   private final RestTemplate restTemplate = new RestTemplate();
 
   public MomoService(
       OrderRepository orderRepository,
       CartRepository cartRepository,
-      BookRepository bookRepository,
+      ProductRepository productRepository,
       PaymentRepository paymentRepository) {
     this.orderRepository = orderRepository;
     this.cartRepository = cartRepository;
-    this.bookRepository = bookRepository;
+    this.productRepository = productRepository;
     this.paymentRepository = paymentRepository;
   }
 
   public MomoResponse createPayment(OrderDTO orderDTO) throws Exception {
     String requestId = UUID.randomUUID().toString();
     String orderId = orderDTO.getOrderCode();
-    String amount = String.valueOf(orderDTO.getTotal().intValue());
+    String amount = String.valueOf(orderDTO.getTotal());
     String orderInfo = "Payment order " + orderId;
     String extraData = "";
 
@@ -93,7 +93,6 @@ public class MomoService {
             + requestId
             + "&requestType=captureWallet";
 
-    // Tạo chữ ký HMAC SHA256
     String signature = HmacSHA256(rawSignature, secretKey);
 
     MomoRequest request =
@@ -112,14 +111,12 @@ public class MomoService {
             .signature(signature)
             .build();
 
-    MomoResponse response = restTemplate.postForObject(momoUrl, request, MomoResponse.class);
-
-    return response;
+    return restTemplate.postForObject(momoUrl, request, MomoResponse.class);
   }
 
   @Transactional
   public boolean handleSuccessfulPayment(Map<String, Object> payload) throws Exception {
-    String orderId = (String) payload.get("orderId"); // orderCode
+    String orderId = (String) payload.get("orderId");
 
     Order order =
         orderRepository
@@ -130,21 +127,19 @@ public class MomoService {
 
     boolean enoughStock = true;
 
-    // Kiểm tra tồn kho từng sản phẩm
     for (OrderDetail detail : order.getItems()) {
-      Book book = detail.getBook();
-      if (detail.getQuantity() > book.getStock()) {
+      Product product = detail.getProduct();
+      if (detail.getQuantity() > product.getStock()) {
         enoughStock = false;
         break;
       }
     }
 
     if (enoughStock) {
-      // Còn hàng → cập nhật status = 0 và trừ tồn kho
       for (OrderDetail detail : order.getItems()) {
-        Book book = detail.getBook();
-        book.setStock(book.getStock() - detail.getQuantity());
-        bookRepository.save(book);
+        Product product = detail.getProduct();
+        product.setStock(product.getStock() - detail.getQuantity());
+        productRepository.save(product);
       }
       order.setStatus(0);
       orderRepository.save(order);
@@ -164,15 +159,10 @@ public class MomoService {
       }
 
       return true;
-
     } else {
-      // Hết hàng → hoàn tiền và xóa đơn hàng
-      payload.put("amount", order.getTotal().intValue());
+      payload.put("amount", order.getTotal());
       refundPayment(payload);
-
-      // Xóa order
       orderRepository.delete(order);
-
       return false;
     }
   }
@@ -185,7 +175,7 @@ public class MomoService {
     String refundOrderId = originalOrderId + "_REFUND_" + System.currentTimeMillis();
     String requestId = UUID.randomUUID().toString();
     String description =
-        "Hoàn tiền do một hoặc nhiều sản phẩm trong đơn hàng của bạn không đủ số lượng sách đã mua";
+        "Hoàn tiền do một hoặc nhiều sản phẩm trong đơn hàng của bạn không đủ số lượng tồn kho";
 
     String rawSignature =
         "accessKey="

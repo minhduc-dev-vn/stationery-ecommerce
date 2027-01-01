@@ -1,0 +1,30 @@
+name: stationery-backend
+services:
+  backend-stationery:
+    build: ./backend
+    ports:
+      - "127.0.0.1:${STATIONERY_BACKEND_PORT:-8081}:8081"
+    environment:
+      SPRING_PROFILES_ACTIVE: stationery
+      SERVER_PORT: 8081
+      UPLOAD_DIR: /app/uploads
+      DATASOURCE_URL: jdbc:mysql://mysql-stationery:3306/stationery_dev?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      DATASOURCE_USERNAME: stationery
+      DATASOURCE_PASSWORD: ${T03_MYSQL_PASSWORD:?Set T03_MYSQL_PASSWORD in .env.t03}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      BACKEND_URL: ${STATIONERY_BACKEND_URL:-http://localhost:8081}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      MOMO_PARTNERCODE: ${MOMO_PARTNERCODE:-}
+      MOMO_ACCESSKEY: ${MOMO_ACCESSKEY:-}
+      MOMO_SECRETKEY: ${MOMO_SECRETKEY:-}
+      MOMO_URL: https://test-payment.momo.vn/v2/gateway/api/create
+      MOMO_REFUND_URL: https://test-payment.momo.vn/v2/gateway/api/refund
+    volumes:
+      - ./uploads:/app/uploads
+    networks:
+      - stationery-t03-net
+
+networks:
+  stationery-t03-net:
+    external: true
+    name: stationery-t03_default

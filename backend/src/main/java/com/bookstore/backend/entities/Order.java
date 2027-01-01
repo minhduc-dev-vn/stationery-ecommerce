@@ -57,14 +57,14 @@ public class Order {
   private Integer status;
 
   @Column(nullable = false)
-  private Double total;
+  private Long total;
 
   @Builder.Default
   @Column(nullable = false)
   private LocalDateTime createdAt = LocalDateTime.now();
 
   @ManyToOne
-  @JoinColumn(name = "userId", nullable = false)
+  @JoinColumn(name = "user_id", nullable = false)
   private User user;
 
   @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, fetch = FetchType.LAZY)

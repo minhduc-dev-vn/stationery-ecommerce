@@ -1,5 +1,6 @@
 package com.bookstore.backend.controller;
 
+import com.bookstore.backend.dto.CreateOrderRequest;
 import com.bookstore.backend.dto.OrderDTO;
 import com.bookstore.backend.service.OrderService;
 import java.time.LocalDate;
@@ -62,8 +63,8 @@ public class OrderController {
   // order cho customer
   @PostMapping("/user/{userId}")
   public ResponseEntity<OrderDTO> createOrder(
-      @RequestBody OrderDTO orderDTO, @PathVariable String userId) {
-    OrderDTO createdOrder = orderService.createOrder(orderDTO, userId);
+      @RequestBody CreateOrderRequest request, @PathVariable String userId) {
+    OrderDTO createdOrder = orderService.createOrder(request, userId);
     return ResponseEntity.ok(createdOrder);
   }
 
@@ -91,8 +92,8 @@ public class OrderController {
 
   @GetMapping("/statistics")
   public ResponseEntity<Map<String, Object>> getOrderStats() {
-    double totalRevenue = orderService.getTotalRevenue();
-    double todayRevenue = orderService.getTodayRevenue();
+    long totalRevenue = orderService.getTotalRevenue();
+    long todayRevenue = orderService.getTodayRevenue();
     long totalSoldQuantity = orderService.getTotalSoldQuantity();
     long todaySoldQuantity = orderService.getTodaySoldQuantity();
 

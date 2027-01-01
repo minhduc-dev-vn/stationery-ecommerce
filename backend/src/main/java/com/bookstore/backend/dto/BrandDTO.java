@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-public class PublisherDTO {
+public class BrandDTO {
   private String id;
   private String name;
   private String slug;

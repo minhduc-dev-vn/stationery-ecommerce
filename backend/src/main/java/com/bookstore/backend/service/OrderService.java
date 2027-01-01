@@ -1,26 +1,31 @@
 package com.bookstore.backend.service;
 
+import com.bookstore.backend.dto.CreateOrderItemRequest;
+import com.bookstore.backend.dto.CreateOrderRequest;
 import com.bookstore.backend.dto.OrderDTO;
 import com.bookstore.backend.dto.OrderDetailDTO;
-import com.bookstore.backend.entities.Book;
 import com.bookstore.backend.entities.Cart;
 import com.bookstore.backend.entities.Order;
 import com.bookstore.backend.entities.OrderDetail;
 import com.bookstore.backend.entities.Payment;
+import com.bookstore.backend.entities.Product;
+import com.bookstore.backend.entities.ProductImage;
 import com.bookstore.backend.entities.User;
-import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CartRepository;
 import com.bookstore.backend.repository.OrderRepository;
 import com.bookstore.backend.repository.PaymentRepository;
+import com.bookstore.backend.repository.ProductRepository;
 import com.bookstore.backend.repository.UserRepository;
 import com.bookstore.backend.utils.ValidationUtils;
 import jakarta.persistence.EntityNotFoundException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -36,9 +41,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class OrderService {
 
+  private static final Comparator<ProductImage> IMAGE_COMPARATOR =
+      Comparator.comparing(
+              ProductImage::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()))
+          .thenComparing(ProductImage::getId, Comparator.nullsLast(Comparator.naturalOrder()));
+
   private final OrderRepository orderRepository;
   private final UserRepository userRepository;
-  private final BookRepository bookRepository;
+  private final ProductRepository productRepository;
   private final CartRepository cartRepository;
   private final PaymentRepository paymentRepository;
   private final MomoService momoService;
@@ -46,19 +56,18 @@ public class OrderService {
   public OrderService(
       OrderRepository orderRepository,
       UserRepository userRepository,
-      BookRepository bookRepository,
+      ProductRepository productRepository,
       CartRepository cartRepository,
       PaymentRepository paymentRepository,
       MomoService momoService) {
     this.orderRepository = orderRepository;
     this.userRepository = userRepository;
-    this.bookRepository = bookRepository;
+    this.productRepository = productRepository;
     this.cartRepository = cartRepository;
     this.paymentRepository = paymentRepository;
     this.momoService = momoService;
   }
 
-  // tạo order code
   private String generateOrderCode() {
     String chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     Random random = new Random();
@@ -71,14 +80,18 @@ public class OrderService {
 
   private OrderDetailDTO convertToDetailDTO(OrderDetail detail) {
     OrderDetailDTO dto = new OrderDetailDTO();
-    dto.setBookId(detail.getBook().getId());
-    dto.setTitle(detail.getBook().getTitle());
+    dto.setProductId(detail.getProduct() != null ? detail.getProduct().getId() : null);
+    dto.setName(detail.getProductName());
+    dto.setSaleUnit(detail.getSaleUnit());
+    dto.setSpecification(detail.getSpecification());
 
-    if (detail.getBook().getImages() != null && !detail.getBook().getImages().isEmpty()) {
+    if (detail.getProduct() != null
+        && detail.getProduct().getImages() != null
+        && !detail.getProduct().getImages().isEmpty()) {
       List<String> images =
-          detail.getBook().getImages().stream()
-              .sorted(Comparator.comparing(img -> img.getCreatedAt()))
-              .map(img -> img.getImage())
+          detail.getProduct().getImages().stream()
+              .sorted(IMAGE_COMPARATOR)
+              .map(ProductImage::getImage)
               .collect(Collectors.toList());
       dto.setImages(images);
     } else {
@@ -118,9 +131,7 @@ public class OrderService {
     return dto;
   }
 
-  // order cho admin
-
-  // lấy tất cả orders
+  // Order cho admin
   public Page<OrderDTO> getAllOrders(
       int page, int limit, String orderCode, Integer status, LocalDate start, LocalDate end) {
     Pageable pageable = PageRequest.of(page - 1, limit, Sort.by("createdAt").descending());
@@ -164,7 +175,6 @@ public class OrderService {
     return orderPage.map(this::convertToDTO);
   }
 
-  // đếm số lượng order có status đó
   public Map<Integer, Long> getOrderCountByStatus(List<Integer> statuses) {
     List<Object[]> results = orderRepository.countOrdersByStatus(statuses);
     Map<Integer, Long> map = new HashMap<>();
@@ -180,7 +190,6 @@ public class OrderService {
     return map;
   }
 
-  // lấy 1 order theo id
   public OrderDTO getOrderById(String id) {
     Order order =
         orderRepository
@@ -189,25 +198,31 @@ public class OrderService {
     return convertToDTO(order);
   }
 
-  // cập nhật status của order
   @Transactional
   public OrderDTO updateOrderStatus(String orderId, Integer status) {
+    if (status == null || status < -1 || status > 5) {
+      throw new IllegalArgumentException("Trạng thái đơn hàng không hợp lệ");
+    }
+
     Order order =
         orderRepository
             .findById(orderId)
             .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
 
-    if ((status == 4 || status == 5) && order.getStatus() != 4 && order.getStatus() != 5) {
-      // trả tồn kho
+    if ((status == 4 || status == 5)
+        && order.getStatus() >= 0
+        && order.getStatus() != 4
+        && order.getStatus() != 5) {
+      // Hoàn tồn kho cho đơn đã trừ kho
       if (order.getItems() != null) {
         for (OrderDetail detail : order.getItems()) {
-          Book book = detail.getBook();
-          book.setStock(book.getStock() + detail.getQuantity());
-          bookRepository.save(book);
+          Product product = detail.getProduct();
+          product.setStock(product.getStock() + detail.getQuantity());
+          productRepository.save(product);
         }
       }
 
-      // hoàn tiền momo
+      // Hoàn tiền MoMo
       if ("momo".equalsIgnoreCase(order.getPaymethod())) {
         Payment payment =
             paymentRepository
@@ -216,7 +231,7 @@ public class OrderService {
 
         Map<String, Object> payload = new HashMap<>();
         payload.put("orderId", order.getOrderCode());
-        payload.put("amount", order.getTotal().intValue());
+        payload.put("amount", order.getTotal());
         payload.put("transId", payment.getTransactionId());
 
         try {
@@ -243,99 +258,138 @@ public class OrderService {
     return convertToDTO(updatedOrder);
   }
 
-  // order cho customer
-
-  // tạo đơn hàng mặc định status = 0
-  public OrderDTO createOrder(OrderDTO orderDTO, String userId) {
+  // Order cho customer
+  @Transactional
+  public OrderDTO createOrder(CreateOrderRequest request, String userId) {
     User user =
         userRepository
             .findById(userId)
             .orElseThrow(() -> new EntityNotFoundException("Người dùng không tìm thấy"));
 
-    if (!ValidationUtils.validatePhone(orderDTO.getPhone())) {
+    if (request == null) {
+      throw new IllegalArgumentException("Thông tin đơn hàng không hợp lệ");
+    }
+
+    if (request.getFullname() == null || request.getFullname().isBlank()) {
+      throw new IllegalArgumentException("Họ tên người nhận không được để trống");
+    }
+
+    if (!ValidationUtils.validatePhone(request.getPhone())) {
       throw new IllegalArgumentException("Số điện thoại không hợp lệ");
     }
 
-    // cod -> status = 0 (chờ xác nhận)
-    // momo -> status = -1 (chờ thanh toán)
-    int status = "cod".equalsIgnoreCase(orderDTO.getPaymethod()) ? 0 : -1;
+    if (request.getSpeaddress() == null
+        || request.getSpeaddress().isBlank()
+        || request.getCity() == null
+        || request.getCity().isBlank()
+        || request.getWard() == null
+        || request.getWard().isBlank()) {
+      throw new IllegalArgumentException("Địa chỉ nhận hàng không được để trống");
+    }
+
+    String paymethod =
+        request.getPaymethod() != null ? request.getPaymethod().trim().toLowerCase() : "";
+    if (!"cod".equals(paymethod) && !"momo".equals(paymethod)) {
+      throw new IllegalArgumentException("Phương thức thanh toán không hợp lệ");
+    }
+
+    if (request.getItems() == null || request.getItems().isEmpty()) {
+      throw new IllegalArgumentException("Đơn hàng phải có ít nhất một sản phẩm");
+    }
+
+    // Gộp số lượng nếu cùng một mã sản phẩm xuất hiện nhiều dòng
+    Map<String, Integer> requestedQuantities = new LinkedHashMap<>();
+    for (CreateOrderItemRequest itemRequest : request.getItems()) {
+      if (itemRequest == null
+          || itemRequest.getProductId() == null
+          || itemRequest.getProductId().isBlank()) {
+        throw new IllegalArgumentException("Mã sản phẩm không hợp lệ");
+      }
+      if (itemRequest.getQuantity() == null || itemRequest.getQuantity() <= 0) {
+        throw new IllegalArgumentException("Số lượng sản phẩm phải lớn hơn 0");
+      }
+      requestedQuantities.merge(
+          itemRequest.getProductId().trim(), itemRequest.getQuantity(), Integer::sum);
+    }
+
+    // cod -> status = 0 (chờ xác nhận), momo -> status = -1 (chờ thanh toán)
+    int status = "cod".equals(paymethod) ? 0 : -1;
 
     Order order =
         Order.builder()
             .orderCode(generateOrderCode())
-            .fullname(orderDTO.getFullname())
-            .phone(orderDTO.getPhone())
-            .speaddress(orderDTO.getSpeaddress())
-            .city(orderDTO.getCity())
-            .ward(orderDTO.getWard())
-            .paymethod(orderDTO.getPaymethod())
+            .fullname(request.getFullname().trim())
+            .phone(request.getPhone().trim())
+            .speaddress(request.getSpeaddress().trim())
+            .city(request.getCity().trim())
+            .ward(request.getWard().trim())
+            .paymethod(paymethod)
             .status(status)
             .user(user)
             .createdAt(LocalDateTime.now())
             .build();
 
-    if (orderDTO.getItems() != null && !orderDTO.getItems().isEmpty()) {
-      List<OrderDetail> details =
-          orderDTO.getItems().stream()
-              .map(
-                  d -> {
-                    Book book =
-                        bookRepository
-                            .findById(d.getBookId())
-                            .orElseThrow(() -> new EntityNotFoundException("Sách không tìm thấy"));
+    List<OrderDetail> details = new ArrayList<>();
+    long total = 0L;
 
-                    // Kiểm tra số lượng
-                    if (d.getQuantity() > book.getStock()) {
-                      throw new IllegalArgumentException(book.getTitle() + " không đủ số lượng");
-                    }
+    for (Map.Entry<String, Integer> entry : requestedQuantities.entrySet()) {
+      String productId = entry.getKey();
+      int quantity = entry.getValue();
 
-                    // Nếu thanh toán COD trừ số lượng, thanh toán Momo không trừ tồn kho
-                    if ("cod".equalsIgnoreCase(orderDTO.getPaymethod())) {
-                      book.setStock(book.getStock() - d.getQuantity());
-                      bookRepository.save(book);
-                    }
+      Product product =
+          productRepository
+              .findById(productId)
+              .orElseThrow(() -> new EntityNotFoundException("Sản phẩm không tìm thấy"));
 
-                    return OrderDetail.builder()
-                        .book(book)
-                        .order(order)
-                        .quantity(d.getQuantity())
-                        .price(d.getPrice())
-                        .discount(d.getDiscount())
-                        .build();
-                  })
-              .collect(Collectors.toList());
-
-      // Tính tổng tiền
-      double total =
-          details.stream()
-              .mapToDouble(
-                  d -> {
-                    double finalPrice =
-                        d.getDiscount() > 0 ? (d.getPrice() - d.getDiscount()) : d.getPrice();
-                    return finalPrice * d.getQuantity();
-                  })
-              .sum();
-
-      order.setItems(details);
-      order.setTotal(total);
-
-      // xóa giỏ hàng cho phương thức thanh toán COD
-      if ("cod".equalsIgnoreCase(orderDTO.getPaymethod())) {
-        Cart cart = cartRepository.findByUserId(userId).orElse(null);
-        if (cart != null) {
-          cartRepository.delete(cart);
-        }
+      if (!Integer.valueOf(1).equals(product.getStatus())) {
+        throw new IllegalStateException(product.getName() + " hiện không kinh doanh");
       }
-    } else {
-      order.setTotal(0.0);
+
+      if (product.getStock() == null || quantity > product.getStock()) {
+        throw new IllegalArgumentException(product.getName() + " không đủ số lượng");
+      }
+
+      long price = product.getPrice();
+      long discount = product.getDiscount() != null ? product.getDiscount() : 0L;
+
+      if ("cod".equals(paymethod)) {
+        product.setStock(product.getStock() - quantity);
+        productRepository.save(product);
+      }
+
+      OrderDetail detail =
+          OrderDetail.builder()
+              .product(product)
+              .order(order)
+              .productName(product.getName())
+              .saleUnit(product.getSaleUnit())
+              .specification(product.getSpecification())
+              .quantity(quantity)
+              .price(price)
+              .discount(discount)
+              .build();
+      details.add(detail);
+
+      long unitEffectivePrice = discount > 0 ? (price - discount) : price;
+      total += unitEffectivePrice * quantity;
     }
 
+    order.setItems(details);
+    order.setTotal(total);
+
     Order savedOrder = orderRepository.save(order);
+
+    // Xóa giỏ hàng cho phương thức COD trong cùng transaction
+    if ("cod".equals(paymethod)) {
+      Cart cart = cartRepository.findByUserId(userId).orElse(null);
+      if (cart != null) {
+        cartRepository.delete(cart);
+      }
+    }
 
     return convertToDTO(savedOrder);
   }
 
-  // láy order của customer theo user id và order code
   public OrderDTO getOrderByUserAndCode(String userId, String orderCode) {
     Order order =
         orderRepository
@@ -344,13 +398,11 @@ public class OrderService {
     return convertToDTO(order);
   }
 
-  // lấy các orders theo user id và lọc theo status
   public Page<OrderDTO> getOrdersByUserAndStatus(
       String userId, int page, int limit, Integer status) {
     Pageable pageable = PageRequest.of(page - 1, limit, Sort.by("createdAt").descending());
     Page<Order> orderPage;
 
-    // không lấy order có status = -1
     if (status != null && status >= 0) {
       orderPage = orderRepository.findByUserIdAndStatus(userId, status, pageable);
     } else {
@@ -369,17 +421,17 @@ public class OrderService {
   }
 
   // Tổng doanh thu của tất cả orders có status = 3
-  public double getTotalRevenue() {
-    Double total = orderRepository.sumTotalByStatus(3);
-    return total != null ? total : 0.0;
+  public long getTotalRevenue() {
+    Long total = orderRepository.sumTotalByStatus(3);
+    return total != null ? total : 0L;
   }
 
-  // Doanh thu của orders có status = 3 trong ngày
-  public double getTodayRevenue() {
+  // Doanh thu của orders có status = 3 tạo trong ngày
+  public long getTodayRevenue() {
     LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
-    LocalDateTime endOfDay = LocalDate.now().atTime(23, 59, 59);
-    Double total = orderRepository.sumTotalByStatusAndCreatedAtBetween(3, startOfDay, endOfDay);
-    return total != null ? total : 0.0;
+    LocalDateTime endOfDay = LocalDate.now().atTime(LocalTime.MAX);
+    Long total = orderRepository.sumTotalByStatusAndCreatedAtBetween(3, startOfDay, endOfDay);
+    return total != null ? total : 0L;
   }
 
   // Tổng số lượng sản phẩm đã bán của orders có status = 3
@@ -388,10 +440,10 @@ public class OrderService {
     return totalQty != null ? totalQty : 0L;
   }
 
-  // Tổng số lượng sản phẩm đã bán của orders có status = 3 trong ngày
+  // Tổng số lượng sản phẩm đã bán của orders có status = 3 tạo trong ngày
   public long getTodaySoldQuantity() {
     LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
-    LocalDateTime endOfDay = LocalDate.now().atTime(23, 59, 59);
+    LocalDateTime endOfDay = LocalDate.now().atTime(LocalTime.MAX);
     Long totalQty = orderRepository.sumQuantityByStatusAndCreatedAtBetween(3, startOfDay, endOfDay);
     return totalQty != null ? totalQty : 0L;
   }
@@ -400,8 +452,6 @@ public class OrderService {
   @Scheduled(fixedRate = 30 * 60 * 1000)
   public void cleanupUnpaidOrders() {
     LocalDateTime cutoff = LocalDateTime.now().minusMinutes(90);
-
-    // Tìm các đơn có status = -1 (chưa thanh toán) và quá 90 phút
     List<Order> expiredOrders = orderRepository.findByStatusAndCreatedAtBefore(-1, cutoff);
 
     if (!expiredOrders.isEmpty()) {

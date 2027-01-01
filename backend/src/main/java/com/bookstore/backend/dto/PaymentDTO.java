@@ -15,7 +15,7 @@ public class PaymentDTO {
   private String orderId;
   private String orderCode;
   private String paymethod;
-  private Double amount;
+  private Long amount;
   private String transactionId;
   private Integer status;
   private LocalDateTime createdAt;

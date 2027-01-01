@@ -1,0 +1,733 @@
+package com.bookstore.backend.service;
+
+import com.bookstore.backend.dto.BrandDTO;
+import com.bookstore.backend.dto.CategoryDTO;
+import com.bookstore.backend.dto.ProductDTO;
+import com.bookstore.backend.dto.ProductDetailDTO;
+import com.bookstore.backend.dto.ProductImageDTO;
+import com.bookstore.backend.entities.Brand;
+import com.bookstore.backend.entities.Category;
+import com.bookstore.backend.entities.Product;
+import com.bookstore.backend.entities.ProductImage;
+import com.bookstore.backend.repository.BrandRepository;
+import com.bookstore.backend.repository.CartItemRepository;
+import com.bookstore.backend.repository.CategoryRepository;
+import com.bookstore.backend.repository.OrderDetailRepository;
+import com.bookstore.backend.repository.ProductImageRepository;
+import com.bookstore.backend.repository.ProductRepository;
+import com.bookstore.backend.utils.SlugUtil;
+import jakarta.persistence.EntityNotFoundException;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+@Service
+public class ProductService {
+
+  public static final Set<String> ALLOWED_SALE_UNITS =
+      Set.of("cây", "bộ", "quyển", "xấp", "ram", "cái", "hộp", "chiếc");
+
+  private static final Set<String> ALLOWED_EXTENSIONS = Set.of("jpg", "jpeg", "png", "webp");
+  private static final Set<String> ALLOWED_MIME_TYPES =
+      Set.of("image/jpeg", "image/png", "image/webp");
+  private static final DateTimeFormatter DATE_TIME_FORMATTER =
+      DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+  private static final Comparator<ProductImage> IMAGE_COMPARATOR =
+      Comparator.comparing(
+              ProductImage::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()))
+          .thenComparing(ProductImage::getId, Comparator.nullsLast(Comparator.naturalOrder()));
+
+  @Value("${app.upload-dir:uploads}")
+  private String uploadDir = "uploads";
+
+  private final ProductRepository productRepository;
+  private final ProductImageRepository productImageRepository;
+  private final OrderDetailRepository orderDetailRepository;
+  private final CartItemRepository cartItemRepository;
+  private final CategoryRepository categoryRepository;
+  private final BrandRepository brandRepository;
+
+  public ProductService(
+      ProductRepository productRepository,
+      ProductImageRepository productImageRepository,
+      OrderDetailRepository orderDetailRepository,
+      CartItemRepository cartItemRepository,
+      CategoryRepository categoryRepository,
+      BrandRepository brandRepository) {
+    this.productRepository = productRepository;
+    this.productImageRepository = productImageRepository;
+    this.orderDetailRepository = orderDetailRepository;
+    this.cartItemRepository = cartItemRepository;
+    this.categoryRepository = categoryRepository;
+    this.brandRepository = brandRepository;
+  }
+
+  void setUploadDir(String uploadDir) {
+    this.uploadDir = uploadDir;
+  }
+
+  private Path getUploadRootPath() {
+    String dir = (uploadDir != null && !uploadDir.isBlank()) ? uploadDir : "uploads";
+    return Paths.get(dir).toAbsolutePath().normalize();
+  }
+
+  private Path resolveStoredImagePath(String imageUrl) {
+    if (imageUrl == null || imageUrl.isBlank()) {
+      throw new IllegalArgumentException("Đường dẫn hình ảnh không hợp lệ");
+    }
+
+    String normalizedUrl = imageUrl.replace("\\", "/").trim();
+    String relative;
+    if (normalizedUrl.startsWith("/uploads/")) {
+      relative = normalizedUrl.substring("/uploads/".length());
+    } else if (normalizedUrl.startsWith("uploads/")) {
+      relative = normalizedUrl.substring("uploads/".length());
+    } else {
+      relative = normalizedUrl.startsWith("/") ? normalizedUrl.substring(1) : normalizedUrl;
+    }
+
+    Path uploadRoot = getUploadRootPath();
+    Path resolved = uploadRoot.resolve(relative).normalize();
+    if (!resolved.startsWith(uploadRoot)) {
+      throw new IllegalArgumentException("Đường dẫn hình ảnh không hợp lệ");
+    }
+    return resolved;
+  }
+
+  private List<ProductImageDTO> mapImages(List<ProductImage> images) {
+    if (images == null || images.isEmpty()) {
+      return Collections.emptyList();
+    }
+    return images.stream()
+        .sorted(IMAGE_COMPARATOR)
+        .map(
+            img ->
+                new ProductImageDTO(
+                    img.getId(),
+                    img.getImage(),
+                    img.getCreatedAt() != null
+                        ? img.getCreatedAt().format(DATE_TIME_FORMATTER)
+                        : null))
+        .collect(Collectors.toList());
+  }
+
+  private ProductDTO convertToDTO(Product product) {
+    ProductDTO dto = new ProductDTO();
+    dto.setId(product.getId());
+    dto.setName(product.getName());
+    dto.setSlug(product.getSlug());
+    dto.setSaleUnit(product.getSaleUnit());
+    dto.setSpecification(product.getSpecification());
+    dto.setPrice(product.getPrice() != null ? product.getPrice() : 0L);
+    dto.setDiscount(product.getDiscount() != null ? product.getDiscount() : 0L);
+    dto.setStock(product.getStock() != null ? product.getStock() : 0);
+    dto.setStatus(product.getStatus() != null ? product.getStatus() : 0);
+    dto.setCreatedAt(
+        product.getCreatedAt() != null ? product.getCreatedAt().format(DATE_TIME_FORMATTER) : null);
+
+    if (product.getBrand() != null) {
+      dto.setBrand(
+          new BrandDTO(
+              product.getBrand().getId(),
+              product.getBrand().getName(),
+              product.getBrand().getSlug()));
+    }
+
+    if (product.getCategory() != null) {
+      dto.setCategory(
+          new CategoryDTO(
+              product.getCategory().getId(),
+              product.getCategory().getName(),
+              product.getCategory().getSlug()));
+    }
+
+    dto.setImages(mapImages(product.getImages()));
+
+    Long totalSold = orderDetailRepository.findTotalSoldByProduct(product.getId());
+    dto.setTotalSold(totalSold != null ? totalSold : 0L);
+
+    return dto;
+  }
+
+  private ProductDetailDTO convertToDetailDTO(Product product, List<ProductImage> images) {
+    BrandDTO brandDTO = null;
+    if (product.getBrand() != null) {
+      brandDTO =
+          new BrandDTO(
+              product.getBrand().getId(),
+              product.getBrand().getName(),
+              product.getBrand().getSlug());
+    }
+
+    CategoryDTO categoryDTO = null;
+    if (product.getCategory() != null) {
+      categoryDTO =
+          new CategoryDTO(
+              product.getCategory().getId(),
+              product.getCategory().getName(),
+              product.getCategory().getSlug());
+    }
+
+    return new ProductDetailDTO(
+        product.getId(),
+        product.getName(),
+        product.getSlug(),
+        product.getSaleUnit(),
+        product.getSpecification(),
+        product.getDescription(),
+        product.getPrice(),
+        product.getDiscount(),
+        product.getStock(),
+        product.getStatus(),
+        product.getCreatedAt() != null ? product.getCreatedAt().format(DATE_TIME_FORMATTER) : null,
+        brandDTO,
+        categoryDTO,
+        mapImages(images));
+  }
+
+  private void validateProductFields(Product product) {
+    if (product == null) {
+      throw new IllegalArgumentException("Thông tin sản phẩm không hợp lệ");
+    }
+
+    if (product.getName() == null || product.getName().isBlank()) {
+      throw new IllegalArgumentException("Tên sản phẩm không được để trống");
+    }
+    if (product.getName().trim().length() > 100) {
+      throw new IllegalArgumentException("Tên sản phẩm không được vượt quá 100 ký tự");
+    }
+
+    if (product.getSaleUnit() == null
+        || product.getSaleUnit().isBlank()
+        || !ALLOWED_SALE_UNITS.contains(product.getSaleUnit().trim())) {
+      throw new IllegalArgumentException(
+          "Đơn vị bán không hợp lệ (chỉ chấp nhận: cây, bộ, quyển, xấp, ram, cái, hộp, chiếc)");
+    }
+
+    if (product.getSpecification() == null || product.getSpecification().isBlank()) {
+      throw new IllegalArgumentException("Quy cách sản phẩm không được để trống");
+    }
+    if (product.getSpecification().trim().length() > 255) {
+      throw new IllegalArgumentException("Quy cách sản phẩm không được vượt quá 255 ký tự");
+    }
+
+    if (product.getDescription() == null) {
+      throw new IllegalArgumentException("Mô tả sản phẩm không được để trống");
+    }
+
+    if (product.getPrice() == null || product.getPrice() <= 0) {
+      throw new IllegalArgumentException("Giá bán phải lớn hơn 0");
+    }
+
+    Long discount = product.getDiscount() != null ? product.getDiscount() : 0L;
+    if (discount < 0) {
+      throw new IllegalArgumentException("Số tiền giảm phải lớn hơn hoặc bằng 0");
+    }
+    if (discount > product.getPrice()) {
+      throw new IllegalArgumentException("Số tiền giảm không được lớn hơn giá bán");
+    }
+
+    if (product.getStock() == null || product.getStock() < 0) {
+      throw new IllegalArgumentException("Số lượng hiện có phải lớn hơn hoặc bằng 0");
+    }
+
+    if (product.getStatus() != null && product.getStatus() != 0 && product.getStatus() != 1) {
+      throw new IllegalArgumentException("Trạng thái sản phẩm không hợp lệ");
+    }
+  }
+
+  private String validateImageFileAndGetExtension(MultipartFile file) {
+    if (file == null || file.isEmpty()) {
+      throw new IllegalArgumentException("File hình ảnh không hợp lệ");
+    }
+
+    String originalName = file.getOriginalFilename();
+    if (originalName == null || originalName.isBlank()) {
+      throw new IllegalArgumentException("Tên file hình không hợp lệ");
+    }
+
+    String extension = "";
+    if (originalName.contains(".")) {
+      extension = originalName.substring(originalName.lastIndexOf(".") + 1).toLowerCase();
+    }
+
+    if (!ALLOWED_EXTENSIONS.contains(extension)) {
+      throw new IllegalArgumentException("Chỉ cho phép hình JPG, PNG hoặc WEBP");
+    }
+
+    String contentType = file.getContentType();
+    if (contentType == null || !ALLOWED_MIME_TYPES.contains(contentType)) {
+      throw new IllegalArgumentException("Chỉ cho phép hình JPG, PNG hoặc WEBP " + contentType);
+    }
+
+    return extension;
+  }
+
+  private List<ProductImage> saveProductImages(Product product, List<MultipartFile> files) {
+    List<String> extensions = new ArrayList<>();
+    for (MultipartFile file : files) {
+      extensions.add(validateImageFileAndGetExtension(file));
+    }
+
+    Path productDir = getUploadRootPath().resolve("products").resolve(product.getId());
+    try {
+      Files.createDirectories(productDir);
+    } catch (IOException e) {
+      throw new RuntimeException("Không thể tạo thư mục lưu hình ảnh", e);
+    }
+
+    List<ProductImage> savedImages = new ArrayList<>();
+    for (int i = 0; i < files.size(); i++) {
+      MultipartFile file = files.get(i);
+      String extension = extensions.get(i);
+      String filename = product.getId() + "_" + UUID.randomUUID() + "." + extension;
+      Path destinationFile = productDir.resolve(filename);
+      try {
+        file.transferTo(destinationFile.toFile());
+      } catch (IOException e) {
+        throw new RuntimeException("Lưu hình " + file.getOriginalFilename() + " thất bại", e);
+      }
+
+      String relativePath = "/uploads/products/" + product.getId() + "/" + filename;
+      ProductImage productImage =
+          ProductImage.builder().image(relativePath).product(product).build();
+      savedImages.add(productImageRepository.save(productImage));
+    }
+
+    return savedImages;
+  }
+
+  // Lấy tất cả sản phẩm cho quản trị
+  public Page<ProductDTO> getAllProducts(int page, int limit, String q, Integer status) {
+    Pageable pageable = PageRequest.of(page - 1, limit, Sort.by("createdAt").descending());
+
+    Page<Product> productPage;
+    if (q != null && !q.isBlank()) {
+      productPage = productRepository.searchAdmin(q.trim(), status, pageable);
+    } else if (status != null) {
+      productPage = productRepository.findByStatus(status, pageable);
+    } else {
+      productPage = productRepository.findAll(pageable);
+    }
+
+    return productPage.map(this::convertToDTO);
+  }
+
+  private Page<ProductDTO> queryCatalog(
+      String categorySlug,
+      boolean discountedOnly,
+      int page,
+      String q,
+      String sort,
+      Long min,
+      Long max) {
+    int limit = 12;
+    int status = 1;
+    String keyword = (q != null && !q.isBlank()) ? q.trim() : null;
+    String sortMode = sort != null ? sort.trim() : "";
+
+    Pageable defaultPageable = PageRequest.of(page - 1, limit, Sort.by("createdAt").descending());
+    Pageable unsortedPageable = PageRequest.of(page - 1, limit);
+
+    Page<Product> productPage;
+    switch (sortMode) {
+      case "price-asc":
+        productPage =
+            productRepository.findCatalogOrderByEffectivePriceAsc(
+                categorySlug, discountedOnly, keyword, status, min, max, unsortedPageable);
+        break;
+      case "price-desc":
+        productPage =
+            productRepository.findCatalogOrderByEffectivePriceDesc(
+                categorySlug, discountedOnly, keyword, status, min, max, unsortedPageable);
+        break;
+      case "bestseller":
+        productPage =
+            productRepository.findCatalogOrderByTotalSold(
+                categorySlug, discountedOnly, keyword, status, min, max, unsortedPageable);
+        break;
+      default:
+        productPage =
+            productRepository.findCatalog(
+                categorySlug, discountedOnly, keyword, status, min, max, defaultPageable);
+    }
+
+    return productPage.map(this::convertToDTO);
+  }
+
+  // Lấy sản phẩm đang bán (status = 1)
+  public Page<ProductDTO> getAllActiveProducts(
+      int page, String q, String sort, Long min, Long max) {
+    return queryCatalog(null, false, page, q, sort, min, max);
+  }
+
+  // Lấy sản phẩm đang bán và giảm giá
+  public Page<ProductDTO> getDiscountedActiveProducts(
+      int page, String q, String sort, Long min, Long max) {
+    return queryCatalog(null, true, page, q, sort, min, max);
+  }
+
+  // Lấy sản phẩm đang bán theo danh mục
+  public Page<ProductDTO> getActiveProductsByCategory(
+      String slug, int page, String q, String sort, Long min, Long max) {
+    return queryCatalog(slug, false, page, q, sort, min, max);
+  }
+
+  // Top sản phẩm bán chạy cho quản trị
+  public List<ProductDTO> getAllProductsByTotalSold() {
+    List<Integer> statuses = Arrays.asList(0, 1);
+    Pageable top = PageRequest.of(0, 12);
+    List<Product> products =
+        productRepository.findByStatusInOrderByTotalSold(statuses, top).getContent();
+    return products.stream().map(this::convertToDTO).collect(Collectors.toList());
+  }
+
+  // Top sản phẩm bán chạy đang hiển thị cho khách
+  public List<ProductDTO> getActiveProductsByTotalSold() {
+    List<Integer> statuses = Collections.singletonList(1);
+    Pageable top = PageRequest.of(0, 12);
+    List<Product> products =
+        productRepository.findByStatusInOrderByTotalSold(statuses, top).getContent();
+    return products.stream().map(this::convertToDTO).collect(Collectors.toList());
+  }
+
+  // Lấy chi tiết sản phẩm đang bán theo slug
+  public ProductDetailDTO getProductBySlug(String slug) {
+    Product product =
+        productRepository
+            .findBySlugAndStatus(slug, 1)
+            .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy sản phẩm"));
+    return convertToDetailDTO(product, product.getImages());
+  }
+
+  // Lấy chi tiết sản phẩm theo id (quản trị)
+  public ProductDetailDTO getProductById(String id) {
+    Product product =
+        productRepository
+            .findById(id)
+            .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy sản phẩm"));
+    return convertToDetailDTO(product, product.getImages());
+  }
+
+  // Tạo sản phẩm mới
+  @Transactional
+  public ProductDetailDTO createProduct(Product product, List<MultipartFile> files) {
+    validateProductFields(product);
+
+    if (files == null || files.isEmpty()) {
+      throw new IllegalArgumentException("Sản phẩm phải có ít nhất một hình ảnh");
+    }
+
+    String normalizedName = product.getName().trim();
+    String slug = SlugUtil.toSlug(normalizedName);
+
+    if (productRepository.findByName(normalizedName).isPresent()
+        || productRepository.findBySlug(slug).isPresent()) {
+      throw new IllegalArgumentException("Tên sản phẩm đã tồn tại");
+    }
+
+    if (product.getCategory() == null || product.getCategory().getId() == null) {
+      throw new IllegalArgumentException("Danh mục sản phẩm không được để trống");
+    }
+    Category category =
+        categoryRepository
+            .findById(product.getCategory().getId())
+            .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy danh mục"));
+
+    if (product.getBrand() == null || product.getBrand().getId() == null) {
+      throw new IllegalArgumentException("Thương hiệu sản phẩm không được để trống");
+    }
+    Brand brand =
+        brandRepository
+            .findById(product.getBrand().getId())
+            .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy thương hiệu"));
+
+    // Kiểm tra hợp lệ file trước khi lưu sản phẩm vào DB
+    for (MultipartFile file : files) {
+      validateImageFileAndGetExtension(file);
+    }
+
+    product.setName(normalizedName);
+    product.setSlug(slug);
+    product.setSaleUnit(product.getSaleUnit().trim());
+    product.setSpecification(product.getSpecification().trim());
+    if (product.getDiscount() == null) {
+      product.setDiscount(0L);
+    }
+    if (product.getStatus() == null) {
+      product.setStatus(1);
+    }
+    product.setCategory(category);
+    product.setBrand(brand);
+
+    if (Integer.valueOf(0).equals(category.getStatus())) {
+      product.setStatus(0);
+    }
+
+    Product savedProduct = productRepository.save(product);
+    List<ProductImage> savedImages = saveProductImages(savedProduct, files);
+    savedProduct.setImages(savedImages);
+
+    return convertToDetailDTO(savedProduct, savedImages);
+  }
+
+  // Cập nhật sản phẩm
+  @Transactional
+  public ProductDetailDTO updateProduct(
+      String id, Product updatedProductData, List<MultipartFile> files) {
+    Product existingProduct =
+        productRepository
+            .findById(id)
+            .orElseThrow(() -> new EntityNotFoundException("Sản phẩm không tìm thấy"));
+
+    validateProductFields(updatedProductData);
+
+    String normalizedName = updatedProductData.getName().trim();
+    String newSlug = SlugUtil.toSlug(normalizedName);
+
+    productRepository
+        .findByName(normalizedName)
+        .filter(p -> !p.getId().equals(id))
+        .ifPresent(
+            p -> {
+              throw new IllegalArgumentException("Tên sản phẩm đã tồn tại");
+            });
+
+    productRepository
+        .findBySlug(newSlug)
+        .filter(p -> !p.getId().equals(id))
+        .ifPresent(
+            p -> {
+              throw new IllegalArgumentException("Tên sản phẩm đã tồn tại");
+            });
+
+    Category targetCategory = existingProduct.getCategory();
+    if (updatedProductData.getCategory() != null
+        && updatedProductData.getCategory().getId() != null) {
+      targetCategory =
+          categoryRepository
+              .findById(updatedProductData.getCategory().getId())
+              .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy danh mục"));
+    }
+
+    Brand targetBrand = existingProduct.getBrand();
+    if (updatedProductData.getBrand() != null && updatedProductData.getBrand().getId() != null) {
+      targetBrand =
+          brandRepository
+              .findById(updatedProductData.getBrand().getId())
+              .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy thương hiệu"));
+    }
+
+    Integer targetStatus =
+        updatedProductData.getStatus() != null
+            ? updatedProductData.getStatus()
+            : existingProduct.getStatus();
+
+    if (Integer.valueOf(1).equals(targetStatus)) {
+      if (targetCategory != null && Integer.valueOf(0).equals(targetCategory.getStatus())) {
+        throw new IllegalStateException(
+            "Không thể hiện sản phẩm vì danh mục của sản phẩm đang bị ẩn");
+      }
+      boolean hasNewFiles = files != null && !files.isEmpty();
+      if (!Integer.valueOf(1).equals(existingProduct.getStatus())
+          && !hasNewFiles
+          && productImageRepository.countByProduct(existingProduct) == 0) {
+        throw new IllegalStateException("Không thể hiện sản phẩm chưa có hình ảnh");
+      }
+    }
+
+    if (files != null && !files.isEmpty()) {
+      for (MultipartFile file : files) {
+        validateImageFileAndGetExtension(file);
+      }
+    }
+
+    existingProduct.setName(normalizedName);
+    existingProduct.setSlug(newSlug);
+    existingProduct.setSaleUnit(updatedProductData.getSaleUnit().trim());
+    existingProduct.setSpecification(updatedProductData.getSpecification().trim());
+    existingProduct.setDescription(updatedProductData.getDescription());
+    existingProduct.setPrice(updatedProductData.getPrice());
+    existingProduct.setDiscount(
+        updatedProductData.getDiscount() != null ? updatedProductData.getDiscount() : 0L);
+    existingProduct.setStock(updatedProductData.getStock());
+    existingProduct.setStatus(targetStatus);
+    existingProduct.setCategory(targetCategory);
+    existingProduct.setBrand(targetBrand);
+
+    Product updatedProduct = productRepository.save(existingProduct);
+
+    List<ProductImage> currentImages = new ArrayList<>();
+    List<ProductImage> existingImages = productImageRepository.findByProduct(updatedProduct);
+    if (existingImages != null) {
+      currentImages.addAll(existingImages);
+    }
+
+    if (files != null && !files.isEmpty()) {
+      currentImages.addAll(saveProductImages(updatedProduct, files));
+    }
+
+    return convertToDetailDTO(updatedProduct, currentImages);
+  }
+
+  // Cập nhật trạng thái sản phẩm
+  @Transactional
+  public Product updateProductStatus(String id, Integer status) {
+    if (status == null || (status != 0 && status != 1)) {
+      throw new IllegalArgumentException("Trạng thái sản phẩm không hợp lệ");
+    }
+
+    Product product =
+        productRepository
+            .findById(id)
+            .orElseThrow(() -> new EntityNotFoundException("Sản phẩm không tìm thấy"));
+
+    if (status == 1) {
+      if (product.getCategory() != null
+          && Integer.valueOf(0).equals(product.getCategory().getStatus())) {
+        throw new IllegalStateException(
+            "Không thể hiện sản phẩm vì danh mục của sản phẩm đang bị ẩn");
+      }
+      if (productImageRepository.countByProduct(product) == 0) {
+        throw new IllegalStateException("Không thể hiện sản phẩm chưa có hình ảnh");
+      }
+    }
+
+    product.setStatus(status);
+    return productRepository.save(product);
+  }
+
+  // Xóa sản phẩm
+  @Transactional
+  public void deleteProduct(String id) {
+    Product product =
+        productRepository
+            .findById(id)
+            .orElseThrow(() -> new EntityNotFoundException("Sản phẩm không tìm thấy"));
+
+    if (orderDetailRepository.existsByProduct(product)) {
+      throw new IllegalStateException("Sản phẩm này không thể bị xóa vì đã được mua hàng");
+    }
+
+    if (cartItemRepository.existsByProduct(product)) {
+      throw new IllegalStateException(
+          "Sản phẩm này không thể bị xóa vì đang có trong giỏ hàng của người dùng");
+    }
+
+    List<ProductImage> images = productImageRepository.findByProduct(product);
+    productImageRepository.deleteAll(images);
+
+    Path productDir = getUploadRootPath().resolve("products").resolve(product.getId());
+    if (Files.exists(productDir) && Files.isDirectory(productDir)) {
+      try (Stream<Path> walk = Files.walk(productDir)) {
+        walk.sorted(Comparator.reverseOrder())
+            .forEach(
+                path -> {
+                  try {
+                    Files.deleteIfExists(path);
+                  } catch (IOException ignored) {
+                  }
+                });
+      } catch (IOException ignored) {
+      }
+    }
+
+    productRepository.deleteById(id);
+  }
+
+  // Cập nhật hình ảnh sản phẩm
+  @Transactional
+  public void updateProductImages(List<MultipartFile> files, List<String> oldImageIds) {
+    if (files == null || oldImageIds == null || files.isEmpty() || oldImageIds.isEmpty()) {
+      return;
+    }
+
+    int size = Math.min(files.size(), oldImageIds.size());
+    List<String> extensions = new ArrayList<>();
+    for (int i = 0; i < size; i++) {
+      extensions.add(validateImageFileAndGetExtension(files.get(i)));
+    }
+
+    for (int i = 0; i < size; i++) {
+      String imageId = oldImageIds.get(i);
+      MultipartFile file = files.get(i);
+      String newExtension = extensions.get(i);
+
+      ProductImage productImage =
+          productImageRepository
+              .findById(imageId)
+              .orElseThrow(() -> new EntityNotFoundException("Hình không tìm thấy"));
+
+      Path oldPath = resolveStoredImagePath(productImage.getImage());
+      if (!Files.exists(oldPath)) {
+        throw new RuntimeException("Lỗi đường dẫn " + oldPath);
+      }
+
+      String oldFilename = oldPath.getFileName().toString();
+      String oldExtension =
+          oldFilename.contains(".")
+              ? oldFilename.substring(oldFilename.lastIndexOf(".") + 1).toLowerCase()
+              : "";
+
+      try {
+        if (oldExtension.equals(newExtension)) {
+          file.transferTo(oldPath.toFile());
+        } else {
+          String productId =
+              productImage.getProduct() != null ? productImage.getProduct().getId() : "misc";
+          String newFilename = productId + "_" + UUID.randomUUID() + "." + newExtension;
+          Path newPath = oldPath.getParent().resolve(newFilename);
+          file.transferTo(newPath.toFile());
+          productImage.setImage("/uploads/products/" + productId + "/" + newFilename);
+          productImageRepository.save(productImage);
+          Files.deleteIfExists(oldPath);
+        }
+      } catch (IOException e) {
+        throw new RuntimeException("Lưu hình " + file.getOriginalFilename() + " thất bại", e);
+      }
+    }
+  }
+
+  // Xóa hình ảnh sản phẩm
+  @Transactional
+  public void deleteProductImage(String imageId) {
+    ProductImage image =
+        productImageRepository
+            .findById(imageId)
+            .orElseThrow(() -> new EntityNotFoundException("Hình không tìm thấy"));
+
+    Product product = image.getProduct();
+    if (product != null
+        && Integer.valueOf(1).equals(product.getStatus())
+        && productImageRepository.countByProduct(product) <= 1) {
+      throw new IllegalStateException("Không thể xóa ảnh cuối cùng của sản phẩm đang kinh doanh");
+    }
+
+    Path imagePath = resolveStoredImagePath(image.getImage());
+    try {
+      Files.deleteIfExists(imagePath);
+    } catch (IOException ignored) {
+    }
+
+    productImageRepository.delete(image);
+  }
+}

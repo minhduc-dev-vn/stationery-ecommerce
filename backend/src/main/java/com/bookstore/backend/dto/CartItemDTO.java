@@ -12,12 +12,14 @@ import lombok.NoArgsConstructor;
 @Builder
 public class CartItemDTO {
   private String id;
-  private String bookId;
-  private String title;
+  private String productId;
+  private String name;
+  private String saleUnit;
+  private String specification;
   private String slug;
   private List<String> images;
-  private double price;
-  private double discount;
+  private long price;
+  private long discount;
   private int stock;
   private int quantity;
 }

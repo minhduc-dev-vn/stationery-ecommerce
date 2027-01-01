@@ -21,7 +21,7 @@ public class OrderDTO {
   private String ward;
   private String paymethod;
   private Integer status;
-  private Double total;
+  private Long total;
   private String accountEmail;
   private LocalDateTime createdAt;
   private List<OrderDetailDTO> items;

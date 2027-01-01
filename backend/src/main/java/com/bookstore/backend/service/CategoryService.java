@@ -1,9 +1,9 @@
 package com.bookstore.backend.service;
 
-import com.bookstore.backend.entities.Book;
 import com.bookstore.backend.entities.Category;
-import com.bookstore.backend.repository.BookRepository;
+import com.bookstore.backend.entities.Product;
 import com.bookstore.backend.repository.CategoryRepository;
+import com.bookstore.backend.repository.ProductRepository;
 import com.bookstore.backend.utils.SlugUtil;
 import jakarta.persistence.EntityNotFoundException;
 import java.util.List;
@@ -19,74 +19,107 @@ import org.springframework.transaction.annotation.Transactional;
 public class CategoryService {
 
   private final CategoryRepository categoryRepository;
-  private final BookRepository bookRepository;
+  private final ProductRepository productRepository;
 
-  public CategoryService(CategoryRepository categoryRepository, BookRepository bookRepository) {
+  public CategoryService(
+      CategoryRepository categoryRepository, ProductRepository productRepository) {
     this.categoryRepository = categoryRepository;
-    this.bookRepository = bookRepository;
+    this.productRepository = productRepository;
   }
 
-  // lấy tất cả categories
   public Page<Category> getAllCategories(int page, int limit, String q, Integer status) {
     Pageable pageable = PageRequest.of(page - 1, limit, Sort.by("createdAt").descending());
-    if (q != null && !q.isEmpty() && status != null) {
-      return categoryRepository.findByNameContainingIgnoreCaseAndStatus(q, status, pageable);
-    } else if (q != null && !q.isEmpty()) {
-      return categoryRepository.findByNameContainingIgnoreCase(q, pageable);
+    if (q != null && !q.isBlank() && status != null) {
+      return categoryRepository.findByNameContainingIgnoreCaseAndStatus(q.trim(), status, pageable);
+    } else if (q != null && !q.isBlank()) {
+      return categoryRepository.findByNameContainingIgnoreCase(q.trim(), pageable);
     } else if (status != null) {
       return categoryRepository.findByStatus(status, pageable);
     }
     return categoryRepository.findAll(pageable);
   }
 
-  // lấy tất cả category không phân trang
   public List<Category> getAllCategories1() {
     return categoryRepository.findAll(Sort.by("createdAt").descending());
   }
 
-  // lấy các category có status = 1 và chứa sản phẩm có status = 1
-  public List<Category> getActiveCategoriesWithActiveBooks() {
-    return categoryRepository.findActiveCategoriesWithActiveBooks();
+  // Lấy các danh mục đang hiển thị và có ít nhất 1 sản phẩm đang bán
+  public List<Category> getActiveCategoriesWithActiveProducts() {
+    return categoryRepository.findActiveCategoriesWithActiveProducts();
   }
 
-  // lấy 1 category theo id
   public Optional<Category> getCategoryById(String id) {
     return categoryRepository.findById(id);
   }
 
-  // tạo category
   public Category createCategory(Category category) {
-    if (categoryRepository.findByName(category.getName()).isPresent()) {
+    if (category == null || category.getName() == null || category.getName().isBlank()) {
+      throw new IllegalArgumentException("Tên danh mục không được để trống");
+    }
+
+    String normalizedName = category.getName().trim();
+    String slug = SlugUtil.toSlug(normalizedName);
+
+    if (categoryRepository.findByName(normalizedName).isPresent()
+        || categoryRepository.findBySlug(slug).isPresent()) {
       throw new IllegalArgumentException("Tên danh mục đã tồn tại");
     }
-    category.setSlug(SlugUtil.toSlug(category.getName()));
+
+    Integer status = category.getStatus() != null ? category.getStatus() : 1;
+    if (status != 0 && status != 1) {
+      throw new IllegalArgumentException("Trạng thái danh mục không hợp lệ");
+    }
+
+    category.setName(normalizedName);
+    category.setSlug(slug);
+    category.setStatus(status);
     return categoryRepository.save(category);
   }
 
-  // cập nhật category
+  @Transactional
   public Category updateCategory(String id, Category category) {
+    if (category == null || category.getName() == null || category.getName().isBlank()) {
+      throw new IllegalArgumentException("Tên danh mục không được để trống");
+    }
+
+    Integer status = category.getStatus();
+    if (status == null || (status != 0 && status != 1)) {
+      throw new IllegalArgumentException("Trạng thái danh mục không hợp lệ");
+    }
+
+    String normalizedName = category.getName().trim();
+    String slug = SlugUtil.toSlug(normalizedName);
+
     return categoryRepository
         .findById(id)
         .map(
             existingCategory -> {
               categoryRepository
-                  .findByName(category.getName())
-                  .filter(a -> !a.getId().equals(id))
+                  .findByName(normalizedName)
+                  .filter(c -> !c.getId().equals(id))
                   .ifPresent(
-                      a -> {
+                      c -> {
                         throw new IllegalArgumentException("Tên danh mục đã tồn tại");
                       });
-              category.setSlug(SlugUtil.toSlug(category.getName()));
 
-              existingCategory.setName(category.getName());
-              existingCategory.setSlug(category.getSlug());
-              existingCategory.setStatus(category.getStatus());
+              categoryRepository
+                  .findBySlug(slug)
+                  .filter(c -> !c.getId().equals(id))
+                  .ifPresent(
+                      c -> {
+                        throw new IllegalArgumentException("Tên danh mục đã tồn tại");
+                      });
 
-              // Nếu category bị ẩn, ẩn tất cả sách thuộc category
+              existingCategory.setName(normalizedName);
+              existingCategory.setSlug(slug);
+              existingCategory.setStatus(status);
+
+              // Nếu danh mục bị ẩn, ẩn tất cả sản phẩm thuộc danh mục
               if (existingCategory.getStatus() == 0) {
-                List<Book> books = bookRepository.findByCategoryAndStatus(existingCategory, 1);
-                books.forEach(book -> book.setStatus(0));
-                bookRepository.saveAll(books);
+                List<Product> products =
+                    productRepository.findByCategoryAndStatus(existingCategory, 1);
+                products.forEach(product -> product.setStatus(0));
+                productRepository.saveAll(products);
               }
 
               return categoryRepository.save(existingCategory);
@@ -94,20 +127,23 @@ public class CategoryService {
         .orElse(null);
   }
 
-  // cập nhật status của category
   @Transactional
   public Category updateCategoryStatus(String id, Integer status) {
+    if (status == null || (status != 0 && status != 1)) {
+      throw new IllegalArgumentException("Trạng thái danh mục không hợp lệ");
+    }
+
     return categoryRepository
         .findById(id)
         .map(
             category -> {
               category.setStatus(status);
 
-              // Nếu category bị ẩn, ẩn tất cả sách thuộc category
+              // Nếu danh mục bị ẩn, ẩn tất cả sản phẩm thuộc danh mục
               if (status == 0) {
-                List<Book> books = bookRepository.findByCategoryAndStatus(category, 1);
-                books.forEach(book -> book.setStatus(0));
-                bookRepository.saveAll(books);
+                List<Product> products = productRepository.findByCategoryAndStatus(category, 1);
+                products.forEach(product -> product.setStatus(0));
+                productRepository.saveAll(products);
               }
 
               return categoryRepository.save(category);
@@ -115,15 +151,15 @@ public class CategoryService {
         .orElseThrow(() -> new EntityNotFoundException("Danh mục không tìm thấy"));
   }
 
-  // xóa category
   public void deleteCategory(String id) {
     Category category =
         categoryRepository
             .findById(id)
             .orElseThrow(() -> new EntityNotFoundException("Danh mục không tìm thấy"));
 
-    if (bookRepository.existsByCategory(category)) {
-      throw new IllegalStateException("Danh mục này không thể xóa vì vẫn còn sách liên kết với nó");
+    if (productRepository.existsByCategory(category)) {
+      throw new IllegalStateException(
+          "Danh mục này không thể xóa vì vẫn còn sản phẩm liên kết với nó");
     }
 
     categoryRepository.deleteById(id);

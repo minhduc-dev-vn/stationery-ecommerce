@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-public class ImageBookDTO {
+public class ProductImageDTO {
   private String id;
   private String image;
   private String createdAt;

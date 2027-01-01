@@ -14,13 +14,13 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-@Table(name = "publisher")
+@Table(name = "brand")
 @Getter
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Publisher {
+public class Brand {
 
   @Id
   @GeneratedValue(strategy = GenerationType.UUID)

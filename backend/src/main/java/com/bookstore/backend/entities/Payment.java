@@ -22,26 +22,25 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-// payment này lưu những thanh toán thành công, hoàn tiền của momo, vnpay...
 public class Payment {
   @Id
   @GeneratedValue(strategy = GenerationType.UUID)
   private String id;
 
   @ManyToOne
-  @JoinColumn(name = "orderId", nullable = false)
+  @JoinColumn(name = "order_id", nullable = false)
   private Order order;
 
   @Column(nullable = false, length = 20)
   private String paymethod;
 
   @Column(nullable = false)
-  private Double amount;
+  private Long amount;
 
   @Column(length = 100)
   private String transactionId;
 
-  @Column(length = 20)
+  @Column(nullable = false)
   private Integer status; // 1 thành công, 0 hoàn tiền
 
   @Builder.Default

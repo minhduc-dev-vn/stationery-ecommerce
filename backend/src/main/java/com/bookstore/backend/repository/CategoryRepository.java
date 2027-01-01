@@ -13,6 +13,8 @@ import org.springframework.stereotype.Repository;
 public interface CategoryRepository extends JpaRepository<Category, String> {
   Optional<Category> findByName(String name);
 
+  Optional<Category> findBySlug(String slug);
+
   Page<Category> findByNameContainingIgnoreCase(String q, Pageable pageable);
 
   Page<Category> findByStatus(Integer status, Pageable pageable);
@@ -22,10 +24,10 @@ public interface CategoryRepository extends JpaRepository<Category, String> {
 
   @Query(
       """
-           SELECT DISTINCT c
-           FROM Category c
-           JOIN Book b ON b.category = c
-           WHERE c.status = 1 AND b.status = 1
-           """)
-  List<Category> findActiveCategoriesWithActiveBooks();
+      SELECT DISTINCT c
+      FROM Category c
+      JOIN Product p ON p.category = c
+      WHERE c.status = 1 AND p.status = 1
+      """)
+  List<Category> findActiveCategoriesWithActiveProducts();
 }

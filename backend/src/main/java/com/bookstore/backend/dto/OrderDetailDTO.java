@@ -11,10 +11,12 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @Builder
 public class OrderDetailDTO {
-  private String bookId;
-  private String title;
+  private String productId;
+  private String name;
+  private String saleUnit;
+  private String specification;
   private List<String> images;
-  private Integer quantity; // số lượng mua
-  private Double price; // giá book tại thời điểm đặt đơn
-  private Double discount; // giá giảm tại thời điểm đặt đơn
+  private Integer quantity;
+  private Long price;
+  private Long discount;
 }

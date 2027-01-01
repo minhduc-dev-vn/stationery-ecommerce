@@ -24,8 +24,8 @@ public class CartController {
 
   @PostMapping
   public ResponseEntity<Void> addItemToCart(
-      @RequestParam String userId, @RequestParam String bookId, @RequestParam int quantity) {
-    cartService.addItemToCart(userId, bookId, quantity);
+      @RequestParam String userId, @RequestParam String productId, @RequestParam int quantity) {
+    cartService.addItemToCart(userId, productId, quantity);
     return ResponseEntity.ok().build();
   }
 
