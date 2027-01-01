@@ -2,19 +2,77 @@
 
 ![](docs/images/ui1.png)
 
-## Cài đặt môi trường
+## Chạy bản gốc trên máy (T01)
 
-**1. Clone repository**
+Nhánh `develop` chạy cửa hàng sách Fahasa. Các phần thiết kế và báo cáo bên dưới là tài liệu của dự án gốc.
 
-```
-git clone https://github.com/lamquang4/fullstack-vitejs-books.git
+| Thư mục | Nội dung |
+| --- | --- |
+| `backend/` | Spring Boot, JUnit/H2, Selenium và ảnh sách tại `uploads/books/` |
+| `frontend/` | React, TypeScript, Vite, giao diện khách hàng và quản trị |
+| `db/db.sql` | Schema MySQL và dữ liệu ban đầu, gồm 20 sách và 133 ảnh |
+| `docs/`, `performance/k6/`, `.github/workflows/` | Tài liệu, kịch bản kiểm thử tải và CI/CD kế thừa |
+
+### Khởi động bằng Docker
+
+Cần Git và Docker Desktop đang chạy Linux containers hoặc Docker Engine với Compose. Các cổng local dành cho giao diện, API và MySQL lần lượt là 5173, 8080 và 3307.
+
+```sh
+git clone --branch develop https://github.com/minhduc-dev-vn/stationery-ecommerce.git
+cd stationery-ecommerce
 ```
 
-**2. Chạy website bằng Docker**
+Sao chép `.env.example` thành `.env` ở thư mục gốc. Điền ba giá trị riêng cho `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD` và `JWT_SECRET` (ít nhất 32 byte cho JWT). Có thể tạo từng giá trị ngẫu nhiên bằng `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. Giữ file này trên máy cùng với volume tương ứng.
 
+```sh
+docker compose -p stationery-t01 config --quiet
+docker compose -p stationery-t01 up -d --build
+docker compose -p stationery-t01 ps
 ```
-docker compose up --build
-```
+
+Mở [cửa hàng](http://localhost:5173) hoặc [trang quản trị](http://localhost:5173/admin/login). [API danh mục](http://localhost:8080/api/book/active) trả JSON khi backend sẵn sàng. Xem log bằng `docker compose -p stationery-t01 logs --tail=60 backend`.
+
+| Vai trò demo local | Email | Mật khẩu demo |
+| --- | --- | --- |
+| Khách hàng | customer@example.test | LocalDemo-T01! |
+| Quản trị viên | admin@example.test | LocalDemo-T01! |
+| Nhân viên bán hàng | staff@example.test | LocalDemo-T01! |
+
+Các tài khoản trên thuộc bộ dữ liệu mẫu. Thử đăng nhập, thêm sách vào giỏ rồi đặt COD. Đăng nhập trang quản trị để xem đơn và thống kê. Để thử MoMo, điền thông tin sandbox của nhóm vào các biến `MOMO_*` trong `.env`, sau đó chạy `docker compose -p stationery-t01 up -d backend`. Khi thử thông báo từ máy chủ MoMo, địa chỉ callback phải truy cập được từ môi trường sandbox.
+
+### Dữ liệu local
+
+MySQL nhập `db/db.sql` khi khởi tạo volume `stationery-t01_mysql_data` lần đầu. Bản seed dùng dữ liệu demo cho thông tin liên hệ, đăng nhập và mã giao dịch. Ảnh sách, giá và liên kết đơn hàng được giữ từ bản gốc. Volume `stationery-t01_uploads` lưu ảnh qua các lần tạo lại container. Dùng `docker compose -p stationery-t01 stop` để dừng và `docker compose -p stationery-t01 start` để chạy lại.
+
+File SQL có lệnh tạo lại bảng, chỉ dùng để khởi tạo database riêng. Một volume đã có dữ liệu tiếp tục dùng mật khẩu và bản ghi hiện có của nó.
+
+### Chạy trực tiếp để phát triển
+
+1. Từ thư mục gốc, chạy `docker compose -p stationery-t01 up -d mysql-db`. Nếu đã chạy cả stack, dùng `docker compose -p stationery-t01 stop frontend backend` để nhường hai cổng ứng dụng.
+2. Trong `backend/`, dùng JDK 17 hoặc 21 và Maven 3.9, chạy `mvn spring-boot:run`. Profile `dev` đọc `.env` từ thư mục gốc.
+3. Trong `frontend/`, sao chép `.env.example` thành `.env`. Dùng Node.js 22.12 trở lên, chạy `npm ci` rồi `npm run dev`.
+
+### Kiểm thử và build
+
+| Vị trí | Lệnh | Điều kiện |
+| --- | --- | --- |
+| `backend/` | `mvn "-Dspring.profiles.active=test" test` | Bộ test mặc định dùng H2 trong bộ nhớ |
+| `backend/` | `mvn -Pselenium test` | Cần Chrome và website local đang chạy ở 5173/8080. Dùng dữ liệu riêng cho kiểm thử vì bộ test tạo khách hàng và đơn COD. |
+| `frontend/` | `npm ci` rồi `npm run build` | Kiểm tra TypeScript và đóng gói giao diện |
+
+Selenium chạy Chrome headless. Selenium Manager cần kết nối mạng để lấy driver nếu máy chưa có. Có thể chỉ định driver tương thích bằng tùy chọn Maven `"-Dwebdriver.chrome.driver=ĐƯỜNG_DẪN_CHROMEDRIVER"`. Form địa chỉ lấy tỉnh và phường từ dịch vụ bên ngoài.
+
+**Phạm vi T01.** Giao diện kế thừa kiểm tra vai trò khi điều hướng. Cấu hình Spring Security dùng `permitAll()` cho các endpoint. Các cổng của stack chỉ mở trên loopback. Giá trị nhạy cảm từng được commit vẫn có trong lịch sử Git; mọi thông tin xác thực từng dùng ngoài demo cần được thay tại nơi cấp.
+
+### Kết quả nghiệm thu T01 trên máy phát triển
+
+| Hạng mục | Kết quả |
+| --- | --- |
+| Backend và frontend | 392/392 kiểm thử mặc định đạt trên H2. TypeScript và Vite build thành công. |
+| Trình duyệt | 9/9 bài Selenium đạt trên Chrome, bao gồm đăng ký, đăng nhập, đăng xuất, quản trị, sổ địa chỉ, giỏ hàng và đặt COD. |
+| Danh mục | API trả 20 sách đang bán. Cả 133 đường dẫn ảnh trong seed đều trả file có nội dung. |
+| Đơn hàng và thống kê | Một đơn COD thử có 1 cuốn giá 97.000 đồng. Khi chuyển sang đã giao, doanh thu tăng 97.000 đồng, số lượng đã bán tăng 1 và cuốn sách xuất hiện trong danh sách bán chạy. |
+| MoMo | Đã chạy các bài kiểm thử controller của repo. Giao dịch sandbox đầu cuối còn chờ thông tin merchant của nhóm. |
 
 ## Mục lục
 

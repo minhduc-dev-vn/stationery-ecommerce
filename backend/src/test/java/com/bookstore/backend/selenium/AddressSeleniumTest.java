@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.time.Duration;
 import org.junit.jupiter.api.*;
 import org.openqa.selenium.*;
-import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.support.ui.ExpectedConditions;
 import org.openqa.selenium.support.ui.WebDriverWait;
 
@@ -17,8 +16,8 @@ public class AddressSeleniumTest {
 
   private static final String BASE_URL = "http://localhost:5173";
 
-  private static final String EMAIL = "quanglam@gmail.com";
-  private static final String PASSWORD = "456789";
+  private static String customerEmail;
+  private static final String PASSWORD = "LocalDemo-T01!";
 
   private static final String FULLNAME = "Nguyễn Văn A";
   private static final String PHONE = "0987654321";
@@ -29,10 +28,14 @@ public class AddressSeleniumTest {
 
   private static final String UPDATED_ADDRESS = "100/1 Hẻm ABC";
 
+  @BeforeAll
+  static void createCustomer() {
+    customerEmail = BrowserFixture.newCustomerWithAddress(PASSWORD);
+  }
+
   @BeforeEach
   void setUp() {
-    driver = new ChromeDriver();
-    driver.manage().window().maximize();
+    driver = BrowserFixture.browser();
     wait = new WebDriverWait(driver, Duration.ofSeconds(15));
   }
 
@@ -44,7 +47,8 @@ public class AddressSeleniumTest {
   private void login() {
     driver.get(BASE_URL + "/login");
 
-    wait.until(ExpectedConditions.visibilityOfElementLocated(By.name("email"))).sendKeys(EMAIL);
+    wait.until(ExpectedConditions.visibilityOfElementLocated(By.name("email")))
+        .sendKeys(customerEmail);
     driver.findElement(By.name("password")).sendKeys(PASSWORD);
 
     WebElement loginButton =
@@ -136,8 +140,6 @@ public class AddressSeleniumTest {
 
     addAddressSuccess();
 
-    openAddressPage();
-
     WebElement addedItem =
         wait.until(
             ExpectedConditions.visibilityOfElementLocated(
@@ -155,11 +157,16 @@ public class AddressSeleniumTest {
     WebElement editButton =
         wait.until(
             ExpectedConditions.elementToBeClickable(
-                By.xpath("//button[normalize-space()='Chỉnh sửa']")));
+                By.xpath(
+                    "//span[contains(.,'"
+                        + SPECIFIC_ADDRESS
+                        + "')]/ancestor::div[.//button[@data-testid='btn-edit-address']][1]//button[@data-testid='btn-edit-address']")));
     editButton.click();
 
     WebElement specificAddressInput =
         wait.until(ExpectedConditions.visibilityOfElementLocated(By.name("speaddress")));
+    wait.until(d -> SPECIFIC_ADDRESS.equals(specificAddressInput.getDomProperty("value")));
+    wait.until(d -> WARD_KEYWORD.equals(d.findElement(By.name("ward")).getDomProperty("value")));
 
     specificAddressInput.sendKeys(Keys.CONTROL + "a");
     specificAddressInput.sendKeys(Keys.DELETE);
@@ -185,12 +192,13 @@ public class AddressSeleniumTest {
     WebElement addressText =
         wait.until(
             ExpectedConditions.visibilityOfElementLocated(
-                By.xpath("//p[contains(text(),'Địa chỉ:')]")));
+                By.xpath("//span[contains(.,'" + UPDATED_ADDRESS + "')]")));
     String addressContent = addressText.getText();
 
     WebElement deleteButton =
         addressText.findElement(
-            By.xpath("./ancestor::div[contains(@class,'flex')]//button[normalize-space()='Xóa']"));
+            By.xpath(
+                "./ancestor::div[.//button[@data-testid='btn-remove-address']][1]//button[@data-testid='btn-remove-address']"));
     ((JavascriptExecutor) driver).executeScript("arguments[0].scrollIntoView(true);", deleteButton);
     ((JavascriptExecutor) driver).executeScript("arguments[0].click();", deleteButton);
 

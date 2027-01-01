@@ -1,15 +1,15 @@
-FROM maven:3-openjdk-17 AS build
+FROM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /app
 
-COPY . .
+COPY pom.xml .
+COPY src/main ./src/main
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package -Dmaven.test.skip=true
 
-RUN mvn clean package -DskipTests
-
-FROM eclipse-temurin:17-jdk-jammy
+FROM eclipse-temurin:17-jre-jammy
 WORKDIR /app
 
 COPY --from=build /app/target/backend-0.0.1-SNAPSHOT.jar .
-COPY --from=build /app/uploads ./uploads
+COPY uploads ./uploads
 
 EXPOSE 8080
 

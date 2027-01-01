@@ -40,7 +40,10 @@ CREATE TABLE `address` (
 
 LOCK TABLES `address` WRITE;
 /*!40000 ALTER TABLE `address` DISABLE KEYS */;
-INSERT INTO `address` VALUES ('2682320c-09df-465d-9706-70024e6bff8c','Đà Nẵng','2025-10-21 01:53:05.865464','test','0967996016','751/28FHồng Bàng Phường 6 Quận 6','Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47'),('a362796b-e3da-4ed3-abb1-1221ba304291','Quảng Trị','2025-10-21 01:55:51.318296','test','0967996016','751/28F Hồng Bàng','Xã Tuyên Bình','083d38f9-f906-4290-a9da-fe7a499e2901'),('c03dd909-4617-4ae0-842a-e25c5f9c6634','Hà Tĩnh','2025-10-21 08:25:45.632209','test','0967996016','751/28FHồng Bàng','Phường Thành Sen','268fb390-b233-4fb4-8d39-d1785eb4e8c8');
+INSERT INTO `address` VALUES
+('2682320c-09df-465d-9706-70024e6bff8c','Đà Nẵng','2025-10-21 01:53:05.865464','Khách demo','0900000000','1 Đường Mẫu','Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47'),
+('a362796b-e3da-4ed3-abb1-1221ba304291','Quảng Trị','2025-10-21 01:55:51.318296','Khách demo','0900000000','2 Đường Mẫu','Xã Tuyên Bình','083d38f9-f906-4290-a9da-fe7a499e2901'),
+('c03dd909-4617-4ae0-842a-e25c5f9c6634','Hà Tĩnh','2025-10-21 08:25:45.632209','Khách demo','0900000000','3 Đường Mẫu','Phường Thành Sen','268fb390-b233-4fb4-8d39-d1785eb4e8c8');
 /*!40000 ALTER TABLE `address` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -299,7 +302,14 @@ CREATE TABLE `orders` (
 
 LOCK TABLES `orders` WRITE;
 /*!40000 ALTER TABLE `orders` DISABLE KEYS */;
-INSERT INTO `orders` VALUES ('0423fd78-bca3-468c-84da-eb8d1ba32275','Đà Nẵng','2025-10-31 17:50:23.895106','test','M1OKHW','cod','0967996016','751/28FHồng Bàng Phường 6 Quận 6',3,60000,'Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47'),('64418ba1-1fed-47a5-91f7-127e40e2af75','Đà Nẵng','2025-10-30 01:50:22.175571','test','B56TPL','cod','0967996016','751/28FHồng Bàng Phường 6 Quận 6',3,9750,'Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47'),('94ce281e-e3b2-402d-b331-183f716031df','Đà Nẵng','2025-10-30 01:50:46.924573','test','ININ0X','cod','0967996016','751/28FHồng Bàng Phường 6 Quận 6',0,60000,'Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47'),('e3aa13e0-d460-426c-8269-97230dd8975d','Đà Nẵng','2025-10-30 02:04:36.467825','test','QRXBZB','cod','0967996016','751/28FHồng Bàng Phường 6 Quận 6',1,15000,'Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47'),('e915fc40-c2d2-4175-a3b2-00d8397513df','Đà Nẵng','2025-10-25 14:04:27.831999','test','WBKVP3','momo','0967996016','751/28FHồng Bàng Phường 6 Quận 6',4,21000,'Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47'),('e9c965a6-7055-492d-9f43-404d1a360300','Đà Nẵng','2025-10-25 15:28:52.168158','test','Q44ZT6','momo','0967996016','751/28FHồng Bàng Phường 6 Quận 6',4,14000,'Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47'),('eaf94e02-c42a-41eb-8e21-40102efb11f3','Đà Nẵng','2025-10-30 01:30:05.970153','test','MHSHWO','cod','0967996016','751/28FHồng Bàng Phường 6 Quận 6',4,21000,'Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47');
+INSERT INTO `orders` VALUES
+('0423fd78-bca3-468c-84da-eb8d1ba32275','Đà Nẵng','2025-10-31 17:50:23.895106','Khách demo','DEMO0001','cod','0900000000','1 Đường Mẫu',3,60000,'Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47'),
+('64418ba1-1fed-47a5-91f7-127e40e2af75','Đà Nẵng','2025-10-30 01:50:22.175571','Khách demo','DEMO0002','cod','0900000000','2 Đường Mẫu',3,9750,'Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47'),
+('94ce281e-e3b2-402d-b331-183f716031df','Đà Nẵng','2025-10-30 01:50:46.924573','Khách demo','DEMO0003','cod','0900000000','3 Đường Mẫu',0,60000,'Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47'),
+('e3aa13e0-d460-426c-8269-97230dd8975d','Đà Nẵng','2025-10-30 02:04:36.467825','Khách demo','DEMO0004','cod','0900000000','4 Đường Mẫu',1,15000,'Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47'),
+('e915fc40-c2d2-4175-a3b2-00d8397513df','Đà Nẵng','2025-10-25 14:04:27.831999','Khách demo','DEMO0005','momo','0900000000','5 Đường Mẫu',4,21000,'Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47'),
+('e9c965a6-7055-492d-9f43-404d1a360300','Đà Nẵng','2025-10-25 15:28:52.168158','Khách demo','DEMO0006','momo','0900000000','6 Đường Mẫu',4,14000,'Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47'),
+('eaf94e02-c42a-41eb-8e21-40102efb11f3','Đà Nẵng','2025-10-30 01:30:05.970153','Khách demo','DEMO0007','cod','0900000000','7 Đường Mẫu',4,21000,'Xã Tam Mỹ','b1b879e5-8d4d-48e6-a735-08df20510d47');
 /*!40000 ALTER TABLE `orders` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -330,7 +340,11 @@ CREATE TABLE `payment` (
 
 LOCK TABLES `payment` WRITE;
 /*!40000 ALTER TABLE `payment` DISABLE KEYS */;
-INSERT INTO `payment` VALUES ('2c6f49d5-6500-4ec4-b29d-44766be67e99',21000,'2025-10-25 14:06:23.319589','momo',0,'4600685405','e915fc40-c2d2-4175-a3b2-00d8397513df'),('7f58c52d-c2f8-4ce8-8678-c88231fc9c22',14000,'2025-10-25 15:29:20.215961','momo',1,'4600724377','e9c965a6-7055-492d-9f43-404d1a360300'),('9ee96426-6244-40df-8ec1-f1043b95c29f',14000,'2025-10-25 15:29:32.260927','momo',0,'4600724377','e9c965a6-7055-492d-9f43-404d1a360300'),('a9f8c913-c677-4617-8ee6-7ce0871abb97',21000,'2025-10-25 14:05:46.228065','momo',1,'4600685405','e915fc40-c2d2-4175-a3b2-00d8397513df');
+INSERT INTO `payment` VALUES
+('2c6f49d5-6500-4ec4-b29d-44766be67e99',21000,'2025-10-25 14:06:23.319589','momo',0,'DEMO-TXN-1','e915fc40-c2d2-4175-a3b2-00d8397513df'),
+('7f58c52d-c2f8-4ce8-8678-c88231fc9c22',14000,'2025-10-25 15:29:20.215961','momo',1,'DEMO-TXN-2','e9c965a6-7055-492d-9f43-404d1a360300'),
+('9ee96426-6244-40df-8ec1-f1043b95c29f',14000,'2025-10-25 15:29:32.260927','momo',0,'DEMO-TXN-3','e9c965a6-7055-492d-9f43-404d1a360300'),
+('a9f8c913-c677-4617-8ee6-7ce0871abb97',21000,'2025-10-25 14:05:46.228065','momo',1,'DEMO-TXN-4','e915fc40-c2d2-4175-a3b2-00d8397513df');
 /*!40000 ALTER TABLE `payment` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -388,7 +402,12 @@ CREATE TABLE `user` (
 
 LOCK TABLES `user` WRITE;
 /*!40000 ALTER TABLE `user` DISABLE KEYS */;
-INSERT INTO `user` VALUES ('083d38f9-f906-4290-a9da-fe7a499e2901','2025-10-20 16:56:13.154679','hieunguyen456@gmail.com','$2a$10$njmrKLQ5Um6nkL7wpJntPutDISXVW8hjDgS0QuNfqkL39VBO9VnEi',3,1,'hieu nguyen'),('268fb390-b233-4fb4-8d39-d1785eb4e8c8','2025-10-20 06:31:05.304110','user456@gmail.com','$2a$10$X19oDGgNo.c5NmLFZ/zvKu90LXe7RaKaK9cr.K3L3Y0FmUeHm4RcS',3,1,'user1'),('4ae502cf-de12-4b08-a574-b94ec59855b2','2025-10-20 06:38:18.112980','admin456@gmail.com','$2a$10$8yLH.ZvaXmICrK/I8gVfJuu5A07JvOwMqj4aSuTxdCi0pLEPYY.J6',0,1,'admin'),('69e55100-8677-406d-b56d-cbe23ca623ac','2025-10-20 17:52:51.404719','admin456789@gmail.com','$2a$10$2FjIYmqaHn2GetnK0XMu2u0gAggehkl5s7iRidZ7tRDwxYydiuJV.',1,1,'admin1'),('b1b879e5-8d4d-48e6-a735-08df20510d47','2025-10-20 06:38:35.126664','quanglam@gmail.com','$2a$10$FwhRyWgFJFpboqx8ObINxOGfL0IQqedyn0CdIUuTPR61OalNdlxmy',3,1,'quanglam');
+INSERT INTO `user` VALUES
+('083d38f9-f906-4290-a9da-fe7a499e2901','2025-10-20 16:56:13.154679','customer@example.test','$2a$12$lUPLFgDj1x8nnUei8HlDouaVKwRumqSiam/XbnewauMXo4wiP9efO',3,1,'Demo customer'),
+('268fb390-b233-4fb4-8d39-d1785eb4e8c8','2025-10-20 06:31:05.304110','customer2@example.test','$2a$12$lUPLFgDj1x8nnUei8HlDouaVKwRumqSiam/XbnewauMXo4wiP9efO',3,1,'Demo customer2'),
+('4ae502cf-de12-4b08-a574-b94ec59855b2','2025-10-20 06:38:18.112980','admin@example.test','$2a$12$lUPLFgDj1x8nnUei8HlDouaVKwRumqSiam/XbnewauMXo4wiP9efO',0,1,'Demo admin'),
+('69e55100-8677-406d-b56d-cbe23ca623ac','2025-10-20 17:52:51.404719','staff@example.test','$2a$12$lUPLFgDj1x8nnUei8HlDouaVKwRumqSiam/XbnewauMXo4wiP9efO',1,1,'Demo staff'),
+('b1b879e5-8d4d-48e6-a735-08df20510d47','2025-10-20 06:38:35.126664','customer3@example.test','$2a$12$lUPLFgDj1x8nnUei8HlDouaVKwRumqSiam/XbnewauMXo4wiP9efO',3,1,'Demo customer3');
 /*!40000 ALTER TABLE `user` ENABLE KEYS */;
 UNLOCK TABLES;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;

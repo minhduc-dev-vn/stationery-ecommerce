@@ -151,6 +151,7 @@
             <artifactId>maven-surefire-plugin</artifactId>
             <version>3.2.5</version>
             <configuration>
+                <workingDirectory>${project.build.directory}/test-work</workingDirectory>
                 <!-- Mặc định: KHÔNG chạy Selenium -->
                 <excludes>
                     <exclude>**/selenium/**</exclude>
@@ -207,7 +208,8 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <configuration>
-                     <includes>
+                     <excludes combine.self="override" />
+                        <includes>
                             <include>**/selenium/**/*Test.java</include>
                         </includes>
                     </configuration>

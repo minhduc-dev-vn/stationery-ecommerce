@@ -6,7 +6,6 @@ import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.*;
 import org.openqa.selenium.*;
-import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.interactions.Actions;
 import org.openqa.selenium.support.ui.*;
 
@@ -18,10 +17,10 @@ public class AccessControlSeleniumTest {
 
   private static final String BASE_URL = "http://localhost:5173";
 
-  private static final String SYSADMIN_EMAIL = "admin456@gmail.com";
-  private static final String STAFF_EMAIL = "admin456789@gmail.com";
-  private static final String CUSTOMER_EMAIL = "quanglam@gmail.com";
-  private static final String PASSWORD = "456789";
+  private static final String SYSADMIN_EMAIL = "admin@example.test";
+  private static final String STAFF_EMAIL = "staff@example.test";
+  private static final String CUSTOMER_EMAIL = "customer@example.test";
+  private static final String PASSWORD = "LocalDemo-T01!";
 
   private static final String TEMP_CUSTOMER_FULLNAME = "Khách Hàng Mới";
   private static final String TEMP_REGISTER_EMAIL =
@@ -31,8 +30,7 @@ public class AccessControlSeleniumTest {
 
   @BeforeEach
   void setUp() {
-    driver = new ChromeDriver();
-    driver.manage().window().maximize();
+    driver = BrowserFixture.browser();
     wait = new WebDriverWait(driver, Duration.ofSeconds(15));
   }
 
@@ -70,7 +68,7 @@ public class AccessControlSeleniumTest {
 
     loginButton.click();
 
-    wait.until(ExpectedConditions.urlMatches(".*/admin($|/.*)"));
+    wait.until(ExpectedConditions.urlToBe(BASE_URL + "/admin/dashboard"));
   }
 
   private void openClientProfileMenu() {
@@ -115,7 +113,13 @@ public class AccessControlSeleniumTest {
   @DisplayName("TC_AC_002 - Quản trị viên đăng nhập thành công")
   void TC_AC_002_adminLogin_Success() {
     loginAdmin(SYSADMIN_EMAIL, PASSWORD);
-    assertTrue(driver.getCurrentUrl().contains("/admin"));
+    wait.until(
+        ExpectedConditions.visibilityOfElementLocated(
+            By.xpath("//h2[normalize-space()='Thống kê']")));
+    driver.get(BASE_URL + "/admin/orders");
+    wait.until(
+        ExpectedConditions.visibilityOfElementLocated(
+            By.cssSelector("table tbody td.font-semibold")));
 
     driver.quit();
     setUp();

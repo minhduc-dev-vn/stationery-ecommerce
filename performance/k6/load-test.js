@@ -14,8 +14,8 @@ export default function () {
   let loginRes = http.post(
     "http://localhost:8080/api/auth/login",
     JSON.stringify({
-      email: "quanglam@456",
-      password: "456789",
+      email: __ENV.DEMO_EMAIL || "customer@example.test",
+      password: __ENV.DEMO_PASSWORD || "LocalDemo-T01!",
     }),
     { headers: { "Content-Type": "application/json" } }
   );

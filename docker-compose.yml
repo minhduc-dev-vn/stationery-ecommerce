@@ -1,42 +1,41 @@
 services:
   mysql-db:
-    image: mysql:8
-    container_name: mysql-db
+    image: mysql:8.0
     ports:
-      - "3307:3306"
+      - "127.0.0.1:3307:3306"
     environment:
-      - MYSQL_DATABASE=bookstore_dev
-      - MYSQL_ROOT_PASSWORD=root123
-      - MYSQL_USER=dev
-      - MYSQL_PASSWORD=dev123
+      MYSQL_DATABASE: bookstore_dev
+      MYSQL_USER: dev
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
     volumes:
       - mysql_data:/var/lib/mysql
-      - ./db:/docker-entrypoint-initdb.d
+      - ./db/db.sql:/docker-entrypoint-initdb.d/01-bookstore.sql:ro
     healthcheck:
-      test:
-        ["CMD", "mysqladmin", "ping", "-h", "localhost", "-udev", "-pdev123"]
-      interval: 10s
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" -e "SELECT 1"']
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 30
+      start_period: 20s
 
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    build: ./backend
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
-      - DATASOURCE_URL=jdbc:mysql://mysql-db:3306/bookstore_dev?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-      - DATASOURCE_USERNAME=dev
-      - DATASOURCE_PASSWORD=dev123
-      - FRONTEND_URL=http://localhost:5173
-      - BACKEND_URL=http://localhost:8080
-      - JWT_SECRET=a3f4c8e9d0b1f2a3c4e5f67890abcd1234567890abcdef1234567890abcdef12
-      - MOMO_PARTNERCODE=MOMO
-      - MOMO_ACCESSKEY=F8BBA842ECF85
-      - MOMO_SECRETKEY=K951B6PE1waDMi640xX08PD3vg6EkVlz
-      - MOMO_URL=https://test-payment.momo.vn/v2/gateway/api/create
-      - MOMO_REFUND_URL=https://test-payment.momo.vn/v2/gateway/api/refund
+      DATASOURCE_URL: jdbc:mysql://mysql-db:3306/bookstore_dev?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      DATASOURCE_USERNAME: dev
+      DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      FRONTEND_URL: http://localhost:5173
+      BACKEND_URL: ${BACKEND_URL:-http://localhost:8080}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      MOMO_PARTNERCODE: ${MOMO_PARTNERCODE:-}
+      MOMO_ACCESSKEY: ${MOMO_ACCESSKEY:-}
+      MOMO_SECRETKEY: ${MOMO_SECRETKEY:-}
+      MOMO_URL: https://test-payment.momo.vn/v2/gateway/api/create
+      MOMO_REFUND_URL: https://test-payment.momo.vn/v2/gateway/api/refund
+    volumes:
+      - uploads:/app/uploads
     depends_on:
       mysql-db:
         condition: service_healthy
@@ -44,13 +43,13 @@ services:
   frontend:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
       args:
-        - VITE_BACKEND_URL=http://localhost:8080
+        VITE_BACKEND_URL: http://localhost:8080
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     depends_on:
       - backend
 
 volumes:
   mysql_data:
+  uploads:

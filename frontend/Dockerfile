@@ -1,12 +1,12 @@
-FROM node:20
+FROM node:22-bookworm-slim
 
 WORKDIR /app
 
-ARG VITE_BACKEND_URL
+ARG VITE_BACKEND_URL=http://localhost:8080
 
 COPY ./package*.json ./
 
-RUN npm install
+RUN npm ci --no-audit --no-fund
 
 COPY . .
 
