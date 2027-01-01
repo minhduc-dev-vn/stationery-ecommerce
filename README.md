@@ -1,8 +1,12 @@
-# WEBSITE FULLSTACK FAHASA
+# WEBSITE THƯƠNG MẠI ĐIỆN TỬ GÓC BÚT (CHUYỂN ĐỔI TỪ FAHASA)
 
 ![](docs/images/ui1.png)
 
-## Chạy cơ sở dữ liệu Góc Bút (T03)
+## Chạy Backend Góc Bút (T03.5) và Database Góc Bút (T03)
+
+Từ mốc **T03.5**, backend Spring Boot trên nhánh `develop` đã chuyển sang mô hình văn phòng phẩm **Góc Bút** và làm việc trực tiếp với cơ sở dữ liệu `stationery_dev` (11 bảng, cổng `3308`). Frontend React vẫn giữ bản sách cũ và sẽ được chuyển đổi ở các giai đoạn tiếp theo. Xem chi tiết API, thay đổi nghiệp vụ và kết quả kiểm thử tại [docs/T03.5.md](docs/T03.5.md).
+
+### 1. Khởi động MySQL Góc Bút (T03)
 
 Từ thư mục gốc trên PowerShell, chạy lệnh sau **một lần** để tạo cấu hình local.
 
@@ -10,18 +14,43 @@ Từ thư mục gốc trên PowerShell, chạy lệnh sau **một lần** để 
 if (!(Test-Path .env.t03)) { Copy-Item db/t03/local.env.example .env.t03 }
 ```
 
-Điền hai mật khẩu ngẫu nhiên riêng biệt vào `T03_MYSQL_ROOT_PASSWORD` và `T03_MYSQL_PASSWORD` trong `.env.t03`. Giữ file này cùng volume trên máy. Khởi động MySQL bằng Docker Compose:
+Điền hai mật khẩu ngẫu nhiên riêng biệt vào `T03_MYSQL_ROOT_PASSWORD` và `T03_MYSQL_PASSWORD` trong `.env.t03`. Đồng thời bảo đảm đã có file `.env` (từ `.env.example`) chứa `JWT_SECRET` dài tối thiểu 32 byte. Khởi động MySQL bằng Docker Compose:
 
 ```sh
 docker compose --env-file .env.t03 -f compose.t03.yml up -d --wait
 docker compose --env-file .env.t03 -f compose.t03.yml exec mysql-stationery mysql --default-character-set=utf8mb4 -u stationery -p stationery_dev
 ```
 
-Nhập `T03_MYSQL_PASSWORD` khi MySQL hỏi. T03 nghe tại `127.0.0.1:3308`, dùng volume `stationery-t03_stationery_data`. Lần khởi tạo đầu tiên tự nạp schema và 12 sản phẩm. Để dừng, dùng `docker compose --env-file .env.t03 -f compose.t03.yml stop`; chạy lại lệnh `up` để mở. Website Spring Boot/React ở T01 tiếp tục dùng `bookstore_dev` trên stack riêng. Xem [bảng dữ liệu, tài khoản demo và cách nghiệm thu T03](docs/T03.md).
+Nhập `T03_MYSQL_PASSWORD` khi MySQL hỏi. T03 nghe tại `127.0.0.1:3308`, dùng volume `stationery-t03_stationery_data`. Lần khởi tạo đầu tiên tự nạp schema và 12 sản phẩm. Để dừng, dùng `docker compose --env-file .env.t03 -f compose.t03.yml stop`; chạy lại lệnh `up` để mở. Xem [bảng dữ liệu, tài khoản demo và cách nghiệm thu T03](docs/T03.md).
 
-## Chạy bản gốc trên máy (T01)
+### 2. Khởi động Backend Góc Bút (cổng `8081`)
 
-Nhánh `develop` chạy cửa hàng sách Fahasa. Các phần thiết kế và báo cáo bên dưới là tài liệu của dự án gốc.
+Backend Góc Bút chạy mặc định trên cổng **`8081`** để có thể chạy song song với stack T01 (`8080`), phục vụ 12 ảnh WebP tại `uploads/products/`.
+
+- **Cách A — Chạy trực tiếp bằng Maven (từ thư mục `backend/`):**
+
+```sh
+cd backend
+mvn spring-boot:run "-Dspring-boot.run.profiles=stationery"
+```
+
+- **Cách B — Chạy bằng Docker Compose riêng (từ thư mục gốc):**
+
+```sh
+docker compose --env-file .env.t03 --env-file .env -f compose.stationery.yml up -d --build
+```
+
+Khi backend sẵn sàng:
+- [Danh mục đang bán](http://localhost:8081/api/category/active) trả 4 danh mục.
+- [Thương hiệu](http://localhost:8081/api/brand/all) trả 3 thương hiệu.
+- [Danh sách sản phẩm](http://localhost:8081/api/product/active) trả 12 sản phẩm văn phòng phẩm.
+- Kiểm thử backend trên H2 (từ `backend/`): `mvn spotless:check` và `mvn "-Dspring.profiles.active=test" test` (380/380 test đạt).
+
+Để dừng container backend Góc Bút: `docker compose --env-file .env.t03 --env-file .env -f compose.stationery.yml down`.
+
+## Chạy bản sách gốc trên máy (T01 — đối chiếu hồi quy)
+
+Môi trường **T01** lưu bản cửa hàng sách Fahasa gốc (`bookstore_dev`, cổng `3307`/`8080`/`5173`, các volume `stationery-t01_mysql_data` và `stationery-t01_uploads`). Vì backend trên nhánh `develop` từ T03.5 đã chuyển sang Góc Bút, nếu cần dựng lại hoặc build lại trọn vẹn ứng dụng bán sách gốc, hãy checkout commit T01 (`735d31c`) hoặc khởi động lại các container T01 đã build sẵn bằng `docker compose -p stationery-t01 start`. Các phần thiết kế và báo cáo bên dưới là tài liệu của dự án gốc.
 
 | Thư mục | Nội dung |
 | --- | --- |
