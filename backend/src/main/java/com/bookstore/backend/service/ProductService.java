@@ -29,6 +29,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Value;
@@ -55,6 +57,8 @@ public class ProductService {
       Comparator.comparing(
               ProductImage::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()))
           .thenComparing(ProductImage::getId, Comparator.nullsLast(Comparator.naturalOrder()));
+  private static final Pattern PACKAGING_NUMBER_PATTERN =
+      Pattern.compile("\\d+(?:\\.\\d{3})*(?:,\\d+)?|\\d+(?:\\.\\d+)?");
 
   @Value("${app.upload-dir:uploads}")
   private String uploadDir = "uploads";
@@ -202,6 +206,20 @@ public class ProductService {
         brandDTO,
         categoryDTO,
         mapImages(images));
+  }
+
+  private List<String> extractPackagingNumbers(String specification) {
+    if (specification == null || specification.isBlank()) {
+      return Collections.emptyList();
+    }
+    List<String> numbers = new ArrayList<>();
+    Matcher matcher = PACKAGING_NUMBER_PATTERN.matcher(specification.trim());
+    while (matcher.find()) {
+      String normalized =
+          matcher.group().replaceAll("(?<=\\d)\\.(?=\\d{3}(?!\\d))", "").replace(',', '.');
+      numbers.add(normalized);
+    }
+    return numbers;
   }
 
   private void validateProductFields(Product product) {
@@ -555,6 +573,34 @@ public class ProductService {
       }
     }
 
+    String normalizedSaleUnit = updatedProductData.getSaleUnit().trim();
+    String normalizedSpecification = updatedProductData.getSpecification().trim();
+
+    boolean saleUnitChanged = !normalizedSaleUnit.equals(existingProduct.getSaleUnit());
+    boolean packagingSpecChanged =
+        !extractPackagingNumbers(existingProduct.getSpecification())
+            .equals(extractPackagingNumbers(normalizedSpecification));
+
+    if (saleUnitChanged) {
+      if (orderDetailRepository.existsByProduct(existingProduct)
+          || cartItemRepository.existsByProduct(existingProduct)) {
+        throw new IllegalStateException(
+            "Không thể thay đổi đơn vị bán khi sản phẩm đã có trong đơn hàng hoặc giỏ hàng");
+      }
+      if (existingProduct.getStock() != null && existingProduct.getStock() > 0) {
+        throw new IllegalStateException(
+            "Vui lòng đưa tồn kho hiện tại về 0 trước khi thay đổi đơn vị bán");
+      }
+    }
+
+    if (packagingSpecChanged
+        && (orderDetailRepository.existsByProduct(existingProduct)
+            || cartItemRepository.existsByProduct(existingProduct))) {
+      throw new IllegalStateException(
+          "Không thể thay đổi thông số quy cách đóng gói sang mặt hàng khác khi sản phẩm đã có"
+              + " trong đơn hàng hoặc giỏ hàng; vui lòng tạo mã sản phẩm mới");
+    }
+
     if (files != null && !files.isEmpty()) {
       for (MultipartFile file : files) {
         validateImageFileAndGetExtension(file);
@@ -563,8 +609,8 @@ public class ProductService {
 
     existingProduct.setName(normalizedName);
     existingProduct.setSlug(newSlug);
-    existingProduct.setSaleUnit(updatedProductData.getSaleUnit().trim());
-    existingProduct.setSpecification(updatedProductData.getSpecification().trim());
+    existingProduct.setSaleUnit(normalizedSaleUnit);
+    existingProduct.setSpecification(normalizedSpecification);
     existingProduct.setDescription(updatedProductData.getDescription());
     existingProduct.setPrice(updatedProductData.getPrice());
     existingProduct.setDiscount(

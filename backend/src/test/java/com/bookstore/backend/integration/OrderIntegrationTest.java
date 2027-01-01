@@ -243,8 +243,12 @@ class OrderIntegrationTest {
   }
 
   // Kiểm tra rollback toàn bộ transaction khi mặt hàng thứ 2 không đủ tồn kho
+  // (số lượng nằm trong giới hạn 1..15 để chắc chắn đi qua kiểm tra giới hạn và kích hoạt rollback)
   @Test
   void createOrder_COD_rollsBackWhenSecondItemInsufficientStock() throws Exception {
+    paperA4.setStock(2);
+    productRepository.save(paperA4);
+
     Map<String, Object> payload =
         Map.of(
             "fullname", "Nguyễn Minh An",
@@ -256,7 +260,7 @@ class OrderIntegrationTest {
             "items",
                 List.of(
                     Map.of("productId", pen.getId(), "quantity", 2),
-                    Map.of("productId", paperA4.getId(), "quantity", 999)));
+                    Map.of("productId", paperA4.getId(), "quantity", 5)));
 
     mockMvc
         .perform(
@@ -266,11 +270,40 @@ class OrderIntegrationTest {
                 .content(mapper.writeValueAsString(payload)))
         .andExpect(status().isBadRequest());
 
-    // Tồn kho mặt hàng đầu tiên KHÔNG bị trừ, không có đơn nào được lưu, giỏ hàng còn nguyên
+    // Tồn kho mặt hàng đầu tiên KHÔNG bị trừ (đã rollback), không có đơn nào được lưu, giỏ hàng còn
+    // nguyên
     assertThat(productRepository.findById(pen.getId()).orElseThrow().getStock()).isEqualTo(80);
-    assertThat(productRepository.findById(paperA4.getId()).orElseThrow().getStock()).isEqualTo(25);
+    assertThat(productRepository.findById(paperA4.getId()).orElseThrow().getStock()).isEqualTo(2);
     assertThat(orderRepository.count()).isZero();
     assertThat(cartRepository.findByUserId(user.getId())).isPresent();
+  }
+
+  // Từ chối đặt hàng khi tổng số lượng cùng một productId vượt giới hạn 15 sau khi gộp
+  @Test
+  void createOrder_COD_rejectsQuantityExceedingMax15AfterMergingDuplicates() throws Exception {
+    Map<String, Object> payload =
+        Map.of(
+            "fullname", "Nguyễn Minh An",
+            "phone", "0912345678",
+            "speaddress", "123 Lê Lợi",
+            "city", "TP.HCM",
+            "ward", "Phường Bến Nghé",
+            "paymethod", "cod",
+            "items",
+                List.of(
+                    Map.of("productId", pen.getId(), "quantity", 10),
+                    Map.of("productId", pen.getId(), "quantity", 6)));
+
+    mockMvc
+        .perform(
+            post("/api/order/user/{userId}", user.getId())
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(payload)))
+        .andExpect(status().isBadRequest());
+
+    assertThat(productRepository.findById(pen.getId()).orElseThrow().getStock()).isEqualTo(80);
+    assertThat(orderRepository.count()).isZero();
   }
 
   // Hủy đơn COD hoàn kho đúng một lần

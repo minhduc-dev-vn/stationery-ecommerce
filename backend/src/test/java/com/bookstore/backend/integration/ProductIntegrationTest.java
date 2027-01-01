@@ -368,4 +368,136 @@ class ProductIntegrationTest {
     assertThat(productImageRepository.findById(img2.getId())).isPresent();
     assertThat(Files.exists(imgFile2)).isTrue();
   }
+
+  @Test
+  void updateProduct_saleUnitAndSpecificationRules_enforcedViaApi() throws Exception {
+    Product saved = productRepository.save(buildProductTemplate());
+
+    // 1. Còn tồn (80 > 0), chưa có giao dịch -> đổi saleUnit bị chặn (409)
+    Product changeUnitWithStock = buildProductTemplate();
+    changeUnitWithStock.setSaleUnit("hộp");
+    MockMultipartFile part1 =
+        new MockMultipartFile(
+            "product", "", "application/json", mapper.writeValueAsBytes(changeUnitWithStock));
+
+    mockMvc
+        .perform(
+            multipart("/api/product/{id}", saved.getId())
+                .file(part1)
+                .with(csrf())
+                .with(
+                    req -> {
+                      req.setMethod("PUT");
+                      return req;
+                    }))
+        .andExpect(status().isConflict());
+
+    // 2. Đưa tồn về 0 trước, rồi đổi saleUnit (chưa có giao dịch) -> thành công (200)
+    saved.setStock(0);
+    productRepository.save(saved);
+
+    Product changeUnitZeroStock = buildProductTemplate();
+    changeUnitZeroStock.setSaleUnit("hộp");
+    changeUnitZeroStock.setSpecification("12 bút bấm, mực xanh");
+    changeUnitZeroStock.setStock(15);
+    MockMultipartFile part2 =
+        new MockMultipartFile(
+            "product", "", "application/json", mapper.writeValueAsBytes(changeUnitZeroStock));
+
+    mockMvc
+        .perform(
+            multipart("/api/product/{id}", saved.getId())
+                .file(part2)
+                .with(csrf())
+                .with(
+                    req -> {
+                      req.setMethod("PUT");
+                      return req;
+                    }))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.saleUnit").value("hộp"))
+        .andExpect(jsonPath("$.specification").value("12 bút bấm, mực xanh"));
+
+    // 3. Sau khi có trong orderdetail: chặn đổi saleUnit (409) và chặn đổi thông số đóng gói (409),
+    // nhưng vẫn cho phép sửa câu chữ mô tả quy cách & cập nhật giá (200)
+    User user =
+        userRepository.save(
+            User.builder()
+                .email("buyer@gocbut.vn")
+                .fullname("Buyer")
+                .password("123456")
+                .role(3)
+                .status(1)
+                .build());
+
+    Order order =
+        orderRepository.save(
+            Order.builder()
+                .orderCode("OD99")
+                .fullname("Buyer")
+                .phone("0912345678")
+                .speaddress("123 Lê Lợi")
+                .city("TP.HCM")
+                .ward("Phường 1")
+                .paymethod("cod")
+                .status(0)
+                .total(9000L)
+                .user(user)
+                .build());
+
+    orderDetailRepository.save(
+        OrderDetail.builder()
+            .product(saved)
+            .order(order)
+            .productName(saved.getName())
+            .saleUnit("hộp")
+            .specification("12 bút bấm, mực xanh")
+            .price(10000L)
+            .discount(1000L)
+            .quantity(1)
+            .build());
+
+    // 3a. Đổi thông số đóng gói 12 -> 24 bị chặn (409)
+    Product changePackaging = buildProductTemplate();
+    changePackaging.setSaleUnit("hộp");
+    changePackaging.setSpecification("24 bút bấm, mực xanh");
+    MockMultipartFile part3a =
+        new MockMultipartFile(
+            "product", "", "application/json", mapper.writeValueAsBytes(changePackaging));
+
+    mockMvc
+        .perform(
+            multipart("/api/product/{id}", saved.getId())
+                .file(part3a)
+                .with(csrf())
+                .with(
+                    req -> {
+                      req.setMethod("PUT");
+                      return req;
+                    }))
+        .andExpect(status().isConflict());
+
+    // 3b. Chỉ sửa mô tả câu chữ quy cách (giữ nguyên 12) + đổi giá -> thành công (200)
+    Product wordingEdit = buildProductTemplate();
+    wordingEdit.setSaleUnit("hộp");
+    wordingEdit.setSpecification("Hộp 12 bút bấm, mực xanh đậm");
+    wordingEdit.setPrice(12000L);
+    MockMultipartFile part3b =
+        new MockMultipartFile(
+            "product", "", "application/json", mapper.writeValueAsBytes(wordingEdit));
+
+    mockMvc
+        .perform(
+            multipart("/api/product/{id}", saved.getId())
+                .file(part3b)
+                .with(csrf())
+                .with(
+                    req -> {
+                      req.setMethod("PUT");
+                      return req;
+                    }))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.specification").value("Hộp 12 bút bấm, mực xanh đậm"))
+        .andExpect(jsonPath("$.price").value(12000));
+  }
 }

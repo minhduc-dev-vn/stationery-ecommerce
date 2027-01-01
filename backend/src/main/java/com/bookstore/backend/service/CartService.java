@@ -24,7 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class CartService {
 
-  private static final int MAX_QUANTITY = 15;
+  public static final int MAX_QUANTITY = 15;
   private static final Comparator<ProductImage> IMAGE_COMPARATOR =
       Comparator.comparing(
               ProductImage::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()))

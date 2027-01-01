@@ -240,4 +240,140 @@ class ProductService_UpdateTest {
         IllegalArgumentException.class,
         () -> productService.updateProduct("prod1", updatedProduct, List.of(file)));
   }
+
+  @Test
+  void testUpdateProduct_ChangeSaleUnit_WhenInOrder_Rejected() {
+    updatedProduct.setSaleUnit("hộp");
+
+    when(productRepository.findById("prod1")).thenReturn(Optional.of(existingProduct));
+    when(productRepository.findByName("Bút gel mới")).thenReturn(Optional.empty());
+    when(productRepository.findBySlug("but-gel-moi")).thenReturn(Optional.empty());
+    when(categoryRepository.findById("cat1")).thenReturn(Optional.of(activeCategory));
+    when(brandRepository.findById("br1")).thenReturn(Optional.of(brand));
+    when(orderDetailRepository.existsByProduct(existingProduct)).thenReturn(true);
+
+    assertThrows(
+        IllegalStateException.class,
+        () -> productService.updateProduct("prod1", updatedProduct, null));
+  }
+
+  @Test
+  void testUpdateProduct_ChangeSaleUnit_WhenInCart_Rejected() {
+    updatedProduct.setSaleUnit("hộp");
+
+    when(productRepository.findById("prod1")).thenReturn(Optional.of(existingProduct));
+    when(productRepository.findByName("Bút gel mới")).thenReturn(Optional.empty());
+    when(productRepository.findBySlug("but-gel-moi")).thenReturn(Optional.empty());
+    when(categoryRepository.findById("cat1")).thenReturn(Optional.of(activeCategory));
+    when(brandRepository.findById("br1")).thenReturn(Optional.of(brand));
+    when(orderDetailRepository.existsByProduct(existingProduct)).thenReturn(false);
+    when(cartItemRepository.existsByProduct(existingProduct)).thenReturn(true);
+
+    assertThrows(
+        IllegalStateException.class,
+        () -> productService.updateProduct("prod1", updatedProduct, null));
+  }
+
+  @Test
+  void testUpdateProduct_ChangeSaleUnit_WhenStockPositive_Rejected() {
+    existingProduct.setStock(10);
+    updatedProduct.setSaleUnit("hộp");
+
+    when(productRepository.findById("prod1")).thenReturn(Optional.of(existingProduct));
+    when(productRepository.findByName("Bút gel mới")).thenReturn(Optional.empty());
+    when(productRepository.findBySlug("but-gel-moi")).thenReturn(Optional.empty());
+    when(categoryRepository.findById("cat1")).thenReturn(Optional.of(activeCategory));
+    when(brandRepository.findById("br1")).thenReturn(Optional.of(brand));
+    when(orderDetailRepository.existsByProduct(existingProduct)).thenReturn(false);
+    when(cartItemRepository.existsByProduct(existingProduct)).thenReturn(false);
+
+    assertThrows(
+        IllegalStateException.class,
+        () -> productService.updateProduct("prod1", updatedProduct, null));
+  }
+
+  @Test
+  void testUpdateProduct_ChangeSaleUnit_WhenNoTransactionsAndZeroStock_Allowed() {
+    existingProduct.setStock(0);
+    updatedProduct.setSaleUnit("hộp");
+    updatedProduct.setSpecification("12 bút bấm, mực đen");
+    updatedProduct.setStock(5);
+
+    when(productRepository.findById("prod1")).thenReturn(Optional.of(existingProduct));
+    when(productRepository.findByName("Bút gel mới")).thenReturn(Optional.empty());
+    when(productRepository.findBySlug("but-gel-moi")).thenReturn(Optional.empty());
+    when(categoryRepository.findById("cat1")).thenReturn(Optional.of(activeCategory));
+    when(brandRepository.findById("br1")).thenReturn(Optional.of(brand));
+    when(orderDetailRepository.existsByProduct(existingProduct)).thenReturn(false);
+    when(cartItemRepository.existsByProduct(existingProduct)).thenReturn(false);
+    when(productRepository.save(any())).thenReturn(existingProduct);
+    when(productImageRepository.findByProduct(existingProduct)).thenReturn(List.of());
+
+    ProductDetailDTO result = productService.updateProduct("prod1", updatedProduct, null);
+
+    assertEquals("hộp", result.getSaleUnit());
+    assertEquals("12 bút bấm, mực đen", result.getSpecification());
+    assertEquals(5, result.getStock());
+  }
+
+  @Test
+  void testUpdateProduct_EditSpecificationWordingOnly_WhenInOrder_Allowed() {
+    existingProduct.setSaleUnit("ram");
+    existingProduct.setSpecification("A4, 80 g/m², 500 tờ/ram");
+    updatedProduct.setSaleUnit("ram");
+    updatedProduct.setSpecification("Khổ A4, định lượng 80 g/m², 500 tờ/ram");
+
+    when(productRepository.findById("prod1")).thenReturn(Optional.of(existingProduct));
+    when(productRepository.findByName("Bút gel mới")).thenReturn(Optional.empty());
+    when(productRepository.findBySlug("but-gel-moi")).thenReturn(Optional.empty());
+    when(categoryRepository.findById("cat1")).thenReturn(Optional.of(activeCategory));
+    when(brandRepository.findById("br1")).thenReturn(Optional.of(brand));
+    when(productRepository.save(any())).thenReturn(existingProduct);
+    when(productImageRepository.findByProduct(existingProduct)).thenReturn(List.of());
+
+    ProductDetailDTO result = productService.updateProduct("prod1", updatedProduct, null);
+
+    assertEquals("Khổ A4, định lượng 80 g/m², 500 tờ/ram", result.getSpecification());
+  }
+
+  @Test
+  void testUpdateProduct_ChangePackagingSpecification_WhenInOrder_Rejected() {
+    existingProduct.setSaleUnit("ram");
+    existingProduct.setSpecification("A4, 80 g/m², 500 tờ/ram");
+    updatedProduct.setSaleUnit("ram");
+    updatedProduct.setSpecification("A4, 80 g/m², 250 tờ/ram");
+
+    when(productRepository.findById("prod1")).thenReturn(Optional.of(existingProduct));
+    when(productRepository.findByName("Bút gel mới")).thenReturn(Optional.empty());
+    when(productRepository.findBySlug("but-gel-moi")).thenReturn(Optional.empty());
+    when(categoryRepository.findById("cat1")).thenReturn(Optional.of(activeCategory));
+    when(brandRepository.findById("br1")).thenReturn(Optional.of(brand));
+    when(orderDetailRepository.existsByProduct(existingProduct)).thenReturn(true);
+
+    assertThrows(
+        IllegalStateException.class,
+        () -> productService.updateProduct("prod1", updatedProduct, null));
+  }
+
+  @Test
+  void testUpdateProduct_ChangePackagingSpecification_WhenNoTransactions_Allowed() {
+    existingProduct.setSaleUnit("ram");
+    existingProduct.setSpecification("A4, 80 g/m², 500 tờ/ram");
+    updatedProduct.setSaleUnit("ram");
+    updatedProduct.setSpecification("A4, 80 g/m², 250 tờ/ram");
+
+    when(productRepository.findById("prod1")).thenReturn(Optional.of(existingProduct));
+    when(productRepository.findByName("Bút gel mới")).thenReturn(Optional.empty());
+    when(productRepository.findBySlug("but-gel-moi")).thenReturn(Optional.empty());
+    when(categoryRepository.findById("cat1")).thenReturn(Optional.of(activeCategory));
+    when(brandRepository.findById("br1")).thenReturn(Optional.of(brand));
+    when(orderDetailRepository.existsByProduct(existingProduct)).thenReturn(false);
+    when(cartItemRepository.existsByProduct(existingProduct)).thenReturn(false);
+    when(productRepository.save(any())).thenReturn(existingProduct);
+    when(productImageRepository.findByProduct(existingProduct)).thenReturn(List.of());
+
+    ProductDetailDTO result = productService.updateProduct("prod1", updatedProduct, null);
+
+    assertEquals("A4, 80 g/m², 250 tờ/ram", result.getSpecification());
+  }
 }

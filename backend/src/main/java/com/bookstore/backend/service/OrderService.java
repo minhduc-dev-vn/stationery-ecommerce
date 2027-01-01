@@ -297,7 +297,7 @@ public class OrderService {
       throw new IllegalArgumentException("Đơn hàng phải có ít nhất một sản phẩm");
     }
 
-    // Gộp số lượng nếu cùng một mã sản phẩm xuất hiện nhiều dòng
+    // Gộp số lượng nếu cùng một mã sản phẩm xuất hiện nhiều dòng (giới hạn 1..15)
     Map<String, Integer> requestedQuantities = new LinkedHashMap<>();
     for (CreateOrderItemRequest itemRequest : request.getItems()) {
       if (itemRequest == null
@@ -308,8 +308,14 @@ public class OrderService {
       if (itemRequest.getQuantity() == null || itemRequest.getQuantity() <= 0) {
         throw new IllegalArgumentException("Số lượng sản phẩm phải lớn hơn 0");
       }
-      requestedQuantities.merge(
-          itemRequest.getProductId().trim(), itemRequest.getQuantity(), Integer::sum);
+      String productId = itemRequest.getProductId().trim();
+      long mergedQuantity =
+          (long) requestedQuantities.getOrDefault(productId, 0) + itemRequest.getQuantity();
+      if (mergedQuantity > CartService.MAX_QUANTITY) {
+        throw new IllegalArgumentException(
+            "Mỗi sản phẩm chỉ được đặt tối đa " + CartService.MAX_QUANTITY + " đơn vị");
+      }
+      requestedQuantities.put(productId, (int) mergedQuantity);
     }
 
     // cod -> status = 0 (chờ xác nhận), momo -> status = -1 (chờ thanh toán)
@@ -371,7 +377,12 @@ public class OrderService {
       details.add(detail);
 
       long unitEffectivePrice = discount > 0 ? (price - discount) : price;
-      total += unitEffectivePrice * quantity;
+      try {
+        long lineTotal = Math.multiplyExact(unitEffectivePrice, (long) quantity);
+        total = Math.addExact(total, lineTotal);
+      } catch (ArithmeticException ex) {
+        throw new IllegalArgumentException("Tổng tiền đơn hàng vượt quá giới hạn cho phép");
+      }
     }
 
     order.setItems(details);

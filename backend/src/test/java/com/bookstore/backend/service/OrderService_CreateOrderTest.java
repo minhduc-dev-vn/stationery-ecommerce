@@ -143,7 +143,127 @@ class OrderService_CreateOrderTest {
 
   @Test
   void testCreateOrder_QuantityExceedsStock() {
-    itemRequest.setQuantity(999);
+    product.setStock(5);
+    itemRequest.setQuantity(10); // trong giới hạn 1..15 nhưng vượt tồn kho 5
+    when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
+
+    try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
+      mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
+
+      assertThrows(
+          IllegalArgumentException.class, () -> orderService.createOrder(orderRequest, "u1"));
+    }
+  }
+
+  @Test
+  void testCreateOrder_MaxQuantity15Allowed() {
+    itemRequest.setQuantity(15);
+    when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
+    when(cartRepository.findByUserId("u1")).thenReturn(Optional.empty());
+    when(orderRepository.save(any()))
+        .thenAnswer(
+            inv -> {
+              Order o = inv.getArgument(0);
+              o.setId("order15");
+              return o;
+            });
+
+    try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
+      mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
+
+      OrderDTO result = orderService.createOrder(orderRequest, "u1");
+
+      assertEquals(15, result.getItems().get(0).getQuantity());
+      assertEquals(135000L, result.getTotal());
+      assertEquals(65, product.getStock());
+    }
+  }
+
+  @Test
+  void testCreateOrder_QuantityExceedsMax15Rejected() {
+    itemRequest.setQuantity(16);
+    when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+
+    try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
+      mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
+
+      assertThrows(
+          IllegalArgumentException.class, () -> orderService.createOrder(orderRequest, "u1"));
+    }
+  }
+
+  @Test
+  void testCreateOrder_DuplicateProductIdsMergedWithinLimit15() {
+    orderRequest.setItems(
+        List.of(
+            CreateOrderItemRequest.builder().productId("p1").quantity(7).build(),
+            CreateOrderItemRequest.builder().productId("p1").quantity(8).build()));
+
+    when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
+    when(cartRepository.findByUserId("u1")).thenReturn(Optional.empty());
+    when(orderRepository.save(any()))
+        .thenAnswer(
+            inv -> {
+              Order o = inv.getArgument(0);
+              o.setId("orderMerged");
+              return o;
+            });
+
+    try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
+      mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
+
+      OrderDTO result = orderService.createOrder(orderRequest, "u1");
+
+      assertEquals(1, result.getItems().size());
+      assertEquals(15, result.getItems().get(0).getQuantity());
+      assertEquals(135000L, result.getTotal());
+      assertEquals(65, product.getStock());
+    }
+  }
+
+  @Test
+  void testCreateOrder_DuplicateProductIdsExceedLimit15Rejected() {
+    orderRequest.setItems(
+        List.of(
+            CreateOrderItemRequest.builder().productId("p1").quantity(10).build(),
+            CreateOrderItemRequest.builder().productId("p1").quantity(6).build()));
+
+    when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+
+    try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
+      mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
+
+      assertThrows(
+          IllegalArgumentException.class, () -> orderService.createOrder(orderRequest, "u1"));
+    }
+  }
+
+  @Test
+  void testCreateOrder_DuplicateProductIdsOverflowRejected() {
+    orderRequest.setItems(
+        List.of(
+            CreateOrderItemRequest.builder().productId("p1").quantity(Integer.MAX_VALUE).build(),
+            CreateOrderItemRequest.builder().productId("p1").quantity(2).build()));
+
+    when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+
+    try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
+      mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
+
+      assertThrows(
+          IllegalArgumentException.class, () -> orderService.createOrder(orderRequest, "u1"));
+    }
+  }
+
+  @Test
+  void testCreateOrder_MoneyOverflowRejected() {
+    product.setPrice(Long.MAX_VALUE / 2);
+    product.setDiscount(0L);
+    itemRequest.setQuantity(3);
+
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
     when(productRepository.findById("p1")).thenReturn(Optional.of(product));
 

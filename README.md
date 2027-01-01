@@ -44,7 +44,7 @@ Khi backend sẵn sàng:
 - [Danh mục đang bán](http://localhost:8081/api/category/active) trả 4 danh mục.
 - [Thương hiệu](http://localhost:8081/api/brand/all) trả 3 thương hiệu.
 - [Danh sách sản phẩm](http://localhost:8081/api/product/active) trả 12 sản phẩm văn phòng phẩm.
-- Kiểm thử backend trên H2 (từ `backend/`): `mvn spotless:check` và `mvn "-Dspring.profiles.active=test" test` (380/380 test đạt).
+- Kiểm thử backend trên H2 (từ `backend/`): `mvn spotless:check` và `mvn "-Dspring.profiles.active=test" test` (395/395 test đạt).
 
 Để dừng container backend Góc Bút: `docker compose --env-file .env.t03 --env-file .env -f compose.stationery.yml down`.
 
