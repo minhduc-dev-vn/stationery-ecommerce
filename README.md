@@ -2,9 +2,9 @@
 
 ![](docs/images/ui1.png)
 
-## Chạy Backend Góc Bút (T03.5) và Database Góc Bút (T03)
+## Chạy Backend Góc Bút (T03.5 – T04) và Database Góc Bút (T03)
 
-Từ mốc **T03.5**, backend Spring Boot trên nhánh `develop` đã chuyển sang mô hình văn phòng phẩm **Góc Bút** và làm việc trực tiếp với cơ sở dữ liệu `stationery_dev` (11 bảng, cổng `3308`). Frontend React vẫn giữ bản sách cũ và sẽ được chuyển đổi ở các giai đoạn tiếp theo. Xem chi tiết API, thay đổi nghiệp vụ và kết quả kiểm thử tại [docs/T03.5.md](docs/T03.5.md).
+Từ mốc **T03.5**, backend Spring Boot trên nhánh `develop` đã chuyển sang mô hình văn phòng phẩm **Góc Bút** và làm việc trực tiếp với cơ sở dữ liệu `stationery_dev` (11 bảng, cổng `3308`). Từ mốc **T04**, backend đã hoàn thiện xác thực **Bearer JWT stateless**, phân quyền **4 vai trò** (`ADMIN`, `SALES_STAFF`, `WAREHOUSE_STAFF`, `CUSTOMER`) và kiểm soát quyền sở hữu dữ liệu. Frontend React vẫn giữ bản sách cũ và sẽ được chuyển đổi ở các giai đoạn tiếp theo. Xem chi tiết tại [docs/T03.5.md](docs/T03.5.md) và [docs/T04.md](docs/T04.md).
 
 ### 1. Khởi động MySQL Góc Bút (T03)
 
@@ -44,7 +44,8 @@ Khi backend sẵn sàng:
 - [Danh mục đang bán](http://localhost:8081/api/category/active) trả 4 danh mục.
 - [Thương hiệu](http://localhost:8081/api/brand/all) trả 3 thương hiệu.
 - [Danh sách sản phẩm](http://localhost:8081/api/product/active) trả 12 sản phẩm văn phòng phẩm.
-- Kiểm thử backend trên H2 (từ `backend/`): `mvn spotless:check` và `mvn "-Dspring.profiles.active=test" test` (395/395 test đạt).
+- Kiểm thử backend trên H2 (từ `backend/`): `mvn spotless:check` và `mvn "-Dspring.profiles.active=test" test` (430/430 test đạt).
+- Các API bảo vệ yêu cầu header `Authorization: Bearer <jwt>` lấy từ `POST /api/auth/login` hoặc đăng ký mới tại `POST /api/auth/register` (chi tiết bảng phân quyền xem [docs/T04.md](docs/T04.md)).
 
 Để dừng container backend Góc Bút: `docker compose --env-file .env.t03 --env-file .env -f compose.stationery.yml down`.
 
