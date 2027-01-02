@@ -11,6 +11,9 @@ import AccountAdminPage from "./pages/admin/AccountAdminPage";
 import CategoryPage from "./pages/admin/CategoryPage";
 import AddCategoryPage from "./pages/admin/AddCategoryPage";
 import EditCategoryPage from "./pages/admin/EditCategoryPage";
+import BrandPage from "./pages/admin/BrandPage";
+import AddBrandPage from "./pages/admin/AddBrandPage";
+import EditBrandPage from "./pages/admin/EditBrandPage";
 import AdminPage from "./pages/admin/AdminPage";
 import AddAdminPage from "./pages/admin/AddAdminPage";
 import EditAdminPage from "./pages/admin/EditAdminPage";
@@ -254,7 +257,7 @@ function LayoutRoute() {
         }
       />
 
-      {/* Thương hiệu: CHỈ ADMIN (giao diện T06) */}
+      {/* Thương hiệu: CHỈ ADMIN */}
       <Route
         path="/admin/brands"
         element={
@@ -263,15 +266,36 @@ function LayoutRoute() {
             allowedRoles={[USER_ROLE.ADMIN]}
             redirectPath="/admin/login"
           >
-            <AdminModulePlaceholder
-              title="Quản lý thương hiệu văn phòng phẩm"
-              description="Màn hình quản lý thương hiệu (thay thế Nhà xuất bản, kết nối API /api/brand) sẽ được hoàn thiện trong bước T06."
-              targetPhase="T06"
-            />
+            <BrandPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/admin/add-brand"
+        element={
+          <PrivateRoute
+            type="admin"
+            allowedRoles={[USER_ROLE.ADMIN]}
+            redirectPath="/admin/login"
+          >
+            <AddBrandPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/admin/edit-brand/:id"
+        element={
+          <PrivateRoute
+            type="admin"
+            allowedRoles={[USER_ROLE.ADMIN]}
+            redirectPath="/admin/login"
+          >
+            <EditBrandPage />
           </PrivateRoute>
         }
       />
       <Route path="/admin/publishers" element={<Navigate to="/admin/brands" replace />} />
+      <Route path="/admin/add-publisher" element={<Navigate to="/admin/add-brand" replace />} />
 
       {/* Danh mục: CHỈ ADMIN */}
       <Route

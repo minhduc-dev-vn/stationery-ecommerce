@@ -1,24 +1,26 @@
-import axios from "axios";
 import { useState } from "react";
 import toast from "react-hot-toast";
+import { useSWRConfig } from "swr";
+import { adminApi } from "../../api/httpClient";
 import type { Category } from "../../types/type";
 
 export default function useAddCategory() {
+  const { mutate } = useSWRConfig();
   const [isLoading, setIsLoading] = useState(false);
-  const addCategory = async (data: Category) => {
-    if (!data) {
-      return;
-    }
-    const loadingToast = toast.loading("Đang thêm...");
+
+  const addCategory = async (
+    data: Pick<Category, "name" | "status">
+  ): Promise<Category> => {
+    const loadingToast = toast.loading("Đang thêm danh mục...");
     setIsLoading(true);
     try {
-      const url = `${import.meta.env.VITE_BACKEND_URL}/api/category`;
-      await axios.post(url, data);
+      const res = await adminApi.post<Category>("/api/category", data);
+      await mutate(
+        (key) => typeof key === "string" && key.startsWith("/api/category")
+      );
       toast.dismiss(loadingToast);
-      toast.success("Thêm thành công");
-    } catch (err) {
-      console.error("Lỗi:", err);
-      throw err;
+      toast.success("Thêm danh mục thành công");
+      return res.data;
     } finally {
       toast.dismiss(loadingToast);
       setIsLoading(false);

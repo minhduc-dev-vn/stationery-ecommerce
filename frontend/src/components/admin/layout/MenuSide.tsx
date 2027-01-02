@@ -170,7 +170,19 @@ function MenuSide({ menuOpen, onToggleMenu }: Props) {
                   const isActive =
                     pathname === item.path ||
                     (item.path === "/admin/orders" &&
-                      pathname.startsWith("/admin/order/"));
+                      pathname.startsWith("/admin/order/")) ||
+                    (item.path === "/admin/categories" &&
+                      (pathname === "/admin/add-category" ||
+                        pathname.startsWith("/admin/edit-category/"))) ||
+                    (item.path === "/admin/brands" &&
+                      (pathname === "/admin/add-brand" ||
+                        pathname.startsWith("/admin/edit-brand/"))) ||
+                    (item.path === "/admin/admins" &&
+                      (pathname === "/admin/add-admin" ||
+                        pathname.startsWith("/admin/edit-admin/"))) ||
+                    (item.path === "/admin/customers" &&
+                      (pathname === "/admin/add-customer" ||
+                        pathname.startsWith("/admin/edit-customer/")));
 
                   return (
                     <li key={item.path}>

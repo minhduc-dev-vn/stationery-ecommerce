@@ -50,6 +50,12 @@ export interface Publisher {
   slug?: string;
 }
 
+export interface Brand {
+  id?: string;
+  name: string;
+  slug?: string;
+}
+
 export interface Book {
   id: string;
   images: ImageBook[];
