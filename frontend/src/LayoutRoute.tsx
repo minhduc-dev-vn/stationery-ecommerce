@@ -23,6 +23,19 @@ const OrderDetailPage = lazy(() => import("./pages/client/OrderDetailPage"));
 const CartPage = lazy(() => import("./pages/client/CartPage"));
 const CheckoutPage = lazy(() => import("./pages/client/CheckoutPage"));
 const OrderResultPage = lazy(() => import("./pages/client/OrderResultPage"));
+const AboutPage = lazy(() => import("./pages/client/AboutPage"));
+const ContactPage = lazy(() => import("./pages/client/ContactPage"));
+const FaqPage = lazy(() => import("./pages/client/FaqPage"));
+const ShippingPolicyPage = lazy(
+  () => import("./pages/client/ShippingPolicyPage")
+);
+const ReturnPolicyPage = lazy(() => import("./pages/client/ReturnPolicyPage"));
+const PaymentPolicyPage = lazy(
+  () => import("./pages/client/PaymentPolicyPage")
+);
+const PrivacyPolicyPage = lazy(
+  () => import("./pages/client/PrivacyPolicyPage")
+);
 
 const LoginAdminPage = lazy(() => import("./pages/admin/LoginAdminPage"));
 const DashboardPage = lazy(() => import("./pages/admin/DashboardPage"));
@@ -78,6 +91,15 @@ function LayoutRoute() {
         <Route path="/products/:slug" element={<ProductCategoryPage />} />
         <Route path="/product/:slug" element={<ProductDetailPage />} />
         <Route path="/sale" element={<ProductSalePage />} />
+
+        {/* Giới thiệu, hỗ trợ khách hàng và chính sách cửa hàng (T13) */}
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/contact" element={<ContactPage />} />
+        <Route path="/faq" element={<FaqPage />} />
+        <Route path="/shipping-policy" element={<ShippingPolicyPage />} />
+        <Route path="/return-policy" element={<ReturnPolicyPage />} />
+        <Route path="/payment-policy" element={<PaymentPolicyPage />} />
+        <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
         <Route
           path="/books/:slug"
           element={<Navigate to="/products/all" replace />}

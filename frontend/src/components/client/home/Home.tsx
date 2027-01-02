@@ -19,6 +19,9 @@ function Home() {
   const { products: bestsellerProducts } = useGetBestsellerProducts();
 
   const isLoggedInCustomer = Boolean(user && isCustomerRole(user.role));
+  const verifiedBestsellers = bestsellerProducts.filter(
+    (product) => (product.totalSold ?? 0) > 0
+  );
 
   return (
     <div className="bg-[#F8F9FB]">
@@ -36,8 +39,8 @@ function Home() {
             </h1>
             <p className="text-sm sm:text-base text-red-50 leading-relaxed">
               Giá niêm yết rõ ràng theo từng đơn vị bán (cây, quyển, ram, hộp),
-              quy cách minh bạch, giao hàng nhanh và hỗ trợ thanh toán COD /
-              MoMo.
+              quy cách minh bạch, hỗ trợ giao hàng tận nơi và thanh toán khi
+              nhận hàng (COD).
             </p>
           </div>
 
@@ -132,8 +135,8 @@ function Home() {
         </div>
       </section>
 
-      {/* Sản phẩm bán chạy (nếu có dữ liệu đơn đã giao) */}
-      {bestsellerProducts.length > 0 && (
+      {/* Sản phẩm bán chạy (chỉ hiển thị khi có dữ liệu bán thực tế từ đơn giao thành công) */}
+      {verifiedBestsellers.length > 0 && (
         <section className="px-[15px] pb-10">
           <div className="max-w-[1200px] mx-auto space-y-4">
             <div className="flex items-center justify-between gap-2">
@@ -148,7 +151,7 @@ function Home() {
               </Link>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-              {bestsellerProducts.slice(0, 4).map((product) => (
+              {verifiedBestsellers.slice(0, 4).map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
             </div>

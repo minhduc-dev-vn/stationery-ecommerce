@@ -82,7 +82,7 @@ function Header() {
             </Link>
 
             <nav className="hidden lg:block">
-              <ul className="flex items-center gap-[30px] text-[0.9rem] font-semibold uppercase">
+              <ul className="flex items-center gap-[24px] text-[0.88rem] font-semibold uppercase">
                 <li className="relative group">
                   <span className="cursor-pointer relative after:content-[''] after:absolute after:-bottom-2.5 after:left-0 after:w-full after:h-[1.5px] after:bg-black after:origin-left after:scale-x-0 after:transition-transform after:duration-200 after:ease-in-out hover:after:scale-x-100">
                     Danh mục
@@ -101,6 +101,18 @@ function Header() {
 
                 <li className="cursor-pointer relative after:content-[''] after:absolute after:-bottom-2.5 after:left-0 after:w-full after:h-[1.5px] after:bg-black after:origin-left after:scale-x-0 after:transition-transform after:duration-200 after:ease-in-out hover:after:scale-x-100">
                   <Link to="/sale">Khuyến mãi</Link>
+                </li>
+
+                <li className="cursor-pointer relative after:content-[''] after:absolute after:-bottom-2.5 after:left-0 after:w-full after:h-[1.5px] after:bg-black after:origin-left after:scale-x-0 after:transition-transform after:duration-200 after:ease-in-out hover:after:scale-x-100">
+                  <Link to="/about">Giới thiệu</Link>
+                </li>
+
+                <li className="cursor-pointer relative after:content-[''] after:absolute after:-bottom-2.5 after:left-0 after:w-full after:h-[1.5px] after:bg-black after:origin-left after:scale-x-0 after:transition-transform after:duration-200 after:ease-in-out hover:after:scale-x-100">
+                  <Link to="/faq">Hỏi đáp</Link>
+                </li>
+
+                <li className="cursor-pointer relative after:content-[''] after:absolute after:-bottom-2.5 after:left-0 after:w-full after:h-[1.5px] after:bg-black after:origin-left after:scale-x-0 after:transition-transform after:duration-200 after:ease-in-out hover:after:scale-x-100">
+                  <Link to="/contact">Liên hệ</Link>
                 </li>
               </ul>
             </nav>

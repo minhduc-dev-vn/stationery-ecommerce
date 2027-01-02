@@ -112,6 +112,95 @@ function MenuMobile({ isOpen, onToggleMenu }: MenuMobileProps) {
               Khuyến mãi
             </Link>
           </li>
+
+          <li className="border-b border-gray-200 text-black font-semibold">
+            <Link
+              to="/about"
+              onClick={onToggleMenu}
+              className="block py-[14px]"
+            >
+              Giới thiệu
+            </Link>
+          </li>
+
+          <li className="border-b border-gray-200 text-black font-semibold">
+            <Link
+              to="/faq"
+              onClick={onToggleMenu}
+              className="block py-[14px]"
+            >
+              Câu hỏi thường gặp
+            </Link>
+          </li>
+
+          <li className="border-b border-gray-200 text-black font-semibold">
+            <Link
+              to="/contact"
+              onClick={onToggleMenu}
+              className="block py-[14px]"
+            >
+              Liên hệ hỗ trợ
+            </Link>
+          </li>
+
+          <li
+            className="border-b border-gray-200 cursor-pointer"
+            onClick={() => toggleOpen("policies")}
+          >
+            <div className="w-full flex justify-between items-center py-[14px] text-black font-semibold">
+              <p>Chính sách cửa hàng</p>
+              <span>
+                {openMenus["policies"] ? (
+                  <FaMinus size={14} />
+                ) : (
+                  <FaPlus size={14} />
+                )}
+              </span>
+            </div>
+
+            <ul
+              className={`max-h-0 overflow-hidden invisible transition-all duration-300 ease-in-out pl-3 ${
+                openMenus["policies"] ? "max-h-fit visible pb-2" : ""
+              }`}
+            >
+              <li>
+                <Link
+                  to="/shipping-policy"
+                  onClick={onToggleMenu}
+                  className="block py-2 font-medium text-gray-700 hover:text-[#C62028]"
+                >
+                  Chính sách giao hàng
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/return-policy"
+                  onClick={onToggleMenu}
+                  className="block py-2 font-medium text-gray-700 hover:text-[#C62028]"
+                >
+                  Đổi trả &amp; hoàn tiền
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/payment-policy"
+                  onClick={onToggleMenu}
+                  className="block py-2 font-medium text-gray-700 hover:text-[#C62028]"
+                >
+                  Chính sách thanh toán
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/privacy-policy"
+                  onClick={onToggleMenu}
+                  className="block py-2 font-medium text-gray-700 hover:text-[#C62028]"
+                >
+                  Chính sách bảo mật
+                </Link>
+              </li>
+            </ul>
+          </li>
         </ul>
       </nav>
 

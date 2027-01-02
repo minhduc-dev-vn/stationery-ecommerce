@@ -15,7 +15,7 @@ function PromotionBanner({ banner }: Props) {
     <section className="mb-[40px]">
       <div className="mx-auto max-w-[1200px] w-full">
         <div className="flex flex-col gap-[20px] sm:gap-[30px]">
-          <Link to="/books/all">
+          <Link to="/products/all">
             <div className="relative">
               <picture>
                 <source srcSet={banner.mobile} media="(max-width: 768px)" />

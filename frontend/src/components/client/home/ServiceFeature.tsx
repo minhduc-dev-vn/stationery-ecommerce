@@ -3,19 +3,19 @@ function ServiceFeature() {
   const services = [
     {
       img: "/assets/service1.png",
-      title: "Miễn phí đổi trả nhanh chóng",
+      title: "Hỗ trợ đổi trả theo chính sách",
     },
     {
       img: "/assets/service2.png",
-      title: "Văn phòng phẩm chính hãng",
+      title: "Giá bán & quy cách minh bạch",
     },
     {
       img: "/assets/service3.png",
-      title: "Giao hàng toàn quốc",
+      title: "Hỗ trợ giao hàng tận nơi",
     },
     {
       img: "/assets/service4.png",
-      title: "Quà tặng cho đơn hàng",
+      title: "Thanh toán khi nhận hàng (COD)",
     },
   ];
   return (
