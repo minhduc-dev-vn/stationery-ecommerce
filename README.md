@@ -26,6 +26,13 @@ Website thương mại điện tử bán văn phòng phẩm **Góc Bút**, phát
 
 ## 3. Hướng dẫn khởi chạy Góc Bút (`5174` / `8081` / `3308`)
 
+### Bước 0: Clone mã nguồn
+
+```sh
+git clone --branch develop https://github.com/minhduc-dev-vn/stationery-ecommerce.git
+cd stationery-ecommerce
+```
+
 ### Bước 1: Chuẩn bị biến môi trường cục bộ (không commit mật khẩu thật)
 
 1. Tạo file `.env.t03` ở thư mục gốc cho MySQL Góc Bút:
@@ -34,7 +41,7 @@ Website thương mại điện tử bán văn phòng phẩm **Góc Bút**, phát
    ```
    Điền 2 mật khẩu riêng vào `T03_MYSQL_ROOT_PASSWORD` và `T03_MYSQL_PASSWORD`.
 2. Tạo file `.env` ở thư mục gốc từ `.env.example` và điền `JWT_SECRET` dài tối thiểu 32 byte.
-   - Các biến MoMo (`MOMO_PARTNERCODE`, `MOMO_ACCESSKEY`, `MOMO_SECRETKEY`, `MOMO_IPN_URL`, `MOMO_REDIRECT_URL`) là tùy chọn khi cần thử tích hợp sandbox thật.
+   - **Cấu hình MoMo (tùy chọn khi thử sandbox thật):** điền `MOMO_PARTNERCODE`, `MOMO_ACCESSKEY`, `MOMO_SECRETKEY`; tách rõ `MOMO_IPN_URL` (`POST /api/payment/momo/ipn`, cần URL công khai khi thử sandbox thật) và `MOMO_REDIRECT_URL` (`GET /api/payment/momo/redirect`, chỉ điều hướng frontend).
 
 ### Bước 2: Khởi động MySQL 8 Góc Bút (`127.0.0.1:3308`, DB `stationery_dev`)
 
@@ -42,7 +49,7 @@ Website thương mại điện tử bán văn phòng phẩm **Góc Bút**, phát
 docker compose --env-file .env.t03 -f compose.t03.yml up -d --wait
 ```
 
-Lần đầu khởi tạo volume `stationery-t03_stationery_data` sẽ tự nạp schema 11 bảng (`db/t03/01-schema.sql`) và dữ liệu mẫu gồm 4 danh mục, 3 thương hiệu, 12 sản phẩm (kèm 12 ảnh WebP tại `uploads/products/`) và 4 tài khoản demo (chi tiết xem [docs/T03.md](docs/T03.md)).
+Lần đầu khởi tạo volume `stationery-t03_stationery_data` sẽ tự nạp schema 11 bảng (`db/t03/01-schema.sql`) và dữ liệu mẫu gồm 4 danh mục, 3 thương hiệu, 12 sản phẩm (kèm 12 ảnh WebP tại `uploads/products/`) và 4 tài khoản demo cục bộ (`admin@gocbut.example`, `sales@gocbut.example`, `role2@gocbut.example`, `customer@gocbut.example` — mật khẩu demo cục bộ xem tại [docs/T03.md](docs/T03.md)).
 
 ### Bước 3: Khởi động Backend (`8081`) và Frontend (`5174`)
 
@@ -50,7 +57,7 @@ Lần đầu khởi tạo volume `stationery-t03_stationery_data` sẽ tự nạ
   ```sh
   docker compose --env-file .env.t03 --env-file .env -f compose.stationery.yml up -d --build
   ```
-  Dừng stack:
+  Dừng stack (giữ nguyên dữ liệu volume):
   ```sh
   docker compose --env-file .env.t03 --env-file .env -f compose.stationery.yml down
   ```
@@ -72,6 +79,16 @@ Lần đầu khởi tạo volume `stationery-t03_stationery_data` sẽ tự nạ
 - Cửa hàng khách hàng: `http://localhost:5174`
 - Cổng quản trị & nhân viên: `http://localhost:5174/admin/login`
 - Backend API: `http://localhost:8081` (`/api/category/active`, `/api/brand/all`, `/api/product/active`)
+
+### Giới hạn MoMo & hướng dẫn đối soát thủ công
+- Chế độ bảo vệ chống hoàn tiền lặp sau timeout / mã lỗi chưa xác định (`UNKNOWN_RECONCILIATION_REQUIRED`) hoạt động ở mức bộ nhớ **single-JVM** (giữ nguyên schema 11 bảng T03, chưa thêm bảng/cột DB).
+- Nếu gặp timeout hoàn tiền hoặc sau khi restart backend, **không thao tác hoàn tiền lại ngay** trước khi đối soát trạng thái giao dịch trên cổng MoMo (hoặc qua `POST /v2/gateway/api/query` kiểm tra mảng `refundTrans`) bằng mã hoàn tiền được hiển thị và đối chiếu cặp `Order(status=4)` + `Payment(status=1/0)`.
+
+### Xử lý lỗi phổ biến
+- **Backend báo lỗi kết nối MySQL:** bảo đảm đã chạy Bước 2 (`compose.t03.yml up -d --wait`) và mật khẩu trong `.env.t03` khớp với volume đã khởi tạo.
+- **Trùng cổng `5174`/`8081`/`3308`:** kiểm tra tiến trình đang chiếm cổng hoặc đổi biến `STATIONERY_FRONTEND_PORT`, `STATIONERY_BACKEND_PORT`, `T03_MYSQL_PORT`.
+- **Lỗi `409` khi nhấn thanh toán MoMo:** do chưa điền `MOMO_PARTNERCODE` / `MOMO_ACCESSKEY` / `MOMO_SECRETKEY` trong `.env` (COD vẫn hoạt động bình thường).
+- **Lỗi CORS khi đổi cổng frontend:** cập nhật biến `CORS_ALLOWED_ORIGINS` khớp origin thực tế.
 
 ---
 
