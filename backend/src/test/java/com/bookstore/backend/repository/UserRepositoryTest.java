@@ -159,4 +159,33 @@ class UserRepositoryTest {
     assertThat(userRepository.countByRoleAndStatus(1, 0)).isEqualTo(1);
     assertThat(userRepository.countByRoleAndStatus(3, 1)).isEqualTo(1);
   }
+
+  @Test
+  void findByRoleAndStatusOrderByIdAscForUpdate_shouldReturnOrderedActiveAdmins() {
+    User first =
+        userRepository.save(
+            User.builder()
+                .email("root-a@example.com")
+                .fullname("Root A")
+                .password("pass")
+                .role(0)
+                .status(1)
+                .build());
+    User second =
+        userRepository.save(
+            User.builder()
+                .email("root-b@example.com")
+                .fullname("Root B")
+                .password("pass")
+                .role(0)
+                .status(1)
+                .build());
+
+    var locked = userRepository.findByRoleAndStatusOrderByIdAscForUpdate(0, 1);
+    assertThat(locked).hasSize(2);
+    assertThat(locked.get(0).getId()).isLessThanOrEqualTo(locked.get(1).getId());
+    assertThat(locked)
+        .extracting(User::getId)
+        .containsExactlyInAnyOrder(first.getId(), second.getId());
+  }
 }

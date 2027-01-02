@@ -51,7 +51,7 @@ Khi hệ thống sẵn sàng:
 - Cửa hàng khách hàng Góc Bút: `http://localhost:5174` (`/login`, `/register`, `/account`).
 - Cổng quản trị & nhân viên Góc Bút: `http://localhost:5174/admin/login` (tài khoản demo T03 xem trong [docs/T03.md](docs/T03.md)).
 - [Danh mục đang bán](http://localhost:8081/api/category/active) trả 4 danh mục; [Thương hiệu](http://localhost:8081/api/brand/all) trả 3 thương hiệu; [Danh sách sản phẩm](http://localhost:8081/api/product/active) trả 12 sản phẩm văn phòng phẩm.
-- Kiểm thử backend trên H2 (từ `backend/`): `mvn spotless:check` và `mvn "-Dspring.profiles.active=test" test` (458/458 test đạt).
+- Kiểm thử backend trên H2 (từ `backend/`): `mvn spotless:check` và `mvn "-Dspring.profiles.active=test" test` (464/464 test đạt).
 - Kiểm tra frontend (từ `frontend/`): `npm test`, `npm run lint` và `npm run build`.
 - Các API bảo vệ yêu cầu header `Authorization: Bearer <jwt>` lấy từ `POST /api/auth/login` hoặc đăng ký mới tại `POST /api/auth/register` (chi tiết xem [docs/T04.md](docs/T04.md) và [docs/T05.1.md](docs/T05.1.md)).
 

@@ -1,7 +1,10 @@
 package com.bookstore.backend.exception;
 
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.LockTimeoutException;
+import jakarta.persistence.PessimisticLockException;
 import java.util.Map;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -55,6 +58,23 @@ public class GlobalExceptionHandler {
   public ResponseEntity<Map<String, Object>> handleIllegalState(IllegalStateException ex) {
     return ResponseEntity.status(HttpStatus.CONFLICT)
         .body(Map.of("status", 409, "error", "Conflict", "message", safeMessage(ex)));
+  }
+
+  @ExceptionHandler({
+    PessimisticLockingFailureException.class,
+    PessimisticLockException.class,
+    LockTimeoutException.class
+  })
+  public ResponseEntity<Map<String, Object>> handleLockConflict(Exception ex) {
+    return ResponseEntity.status(HttpStatus.CONFLICT)
+        .body(
+            Map.of(
+                "status",
+                409,
+                "error",
+                "Conflict",
+                "message",
+                "Hệ thống đang xử lý cập nhật tài khoản quản trị khác. Vui lòng thử lại sau giây lát."));
   }
 
   @ExceptionHandler(Exception.class)

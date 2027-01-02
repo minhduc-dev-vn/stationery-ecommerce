@@ -98,7 +98,7 @@ function EditAdmin() {
       nextErrors.status = "Bạn không thể tự khóa tài khoản của chính mình.";
     }
 
-    if (data.password && data.password.length < 6) {
+    if (!isSelf && data.password && data.password.length < 6) {
       nextErrors.password = "Mật khẩu đặt lại phải có ít nhất 6 ký tự.";
     }
 
@@ -111,13 +111,14 @@ function EditAdmin() {
     if (isLoadingUpdate || !validateForm()) return;
 
     try {
-      const updated = await updateUser({
+      const payload = {
         fullname: data.fullname.trim().replace(/\s+/g, " "),
         email: data.email.trim().toLowerCase(),
-        ...(data.password ? { password: data.password } : {}),
         role: Number(data.role),
         status: Number(data.status),
-      });
+        ...(!isSelf && data.password ? { password: data.password } : {}),
+      };
+      const updated = await updateUser(payload);
 
       setData((prev) => ({ ...prev, password: "" }));
       await mutate();
@@ -287,31 +288,45 @@ function EditAdmin() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="edit-admin-password"
-              className="text-[0.9rem] font-medium text-gray-700"
-            >
-              Đặt lại mật khẩu mới (tùy chọn)
-            </label>
-            <input
-              id="edit-admin-password"
-              type="password"
-              name="password"
-              autoComplete="new-password"
-              value={data.password}
-              onChange={handleChange}
-              placeholder="Để trống nếu giữ nguyên mật khẩu hiện tại"
-              className={`border p-[8px_12px] text-[0.9rem] w-full outline-none rounded-sm ${
-                errors.password
-                  ? "border-red-500"
-                  : "border-gray-300 focus:border-gray-500"
-              }`}
-            />
-            {errors.password && (
-              <p className="text-xs text-red-600">{errors.password}</p>
-            )}
-          </div>
+          {isSelf ? (
+            <div className="rounded-sm border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-800">
+              Để bảo mật, bạn không thể tự đặt lại mật khẩu tại trang quản trị.
+              Vui lòng sử dụng mục <strong>Đổi mật khẩu</strong> trong{" "}
+              <Link
+                to="/admin/account"
+                className="underline font-semibold hover:text-blue-950"
+              >
+                Trang thông tin cá nhân
+              </Link>
+              .
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor="edit-admin-password"
+                className="text-[0.9rem] font-medium text-gray-700"
+              >
+                Đặt lại mật khẩu mới (tùy chọn)
+              </label>
+              <input
+                id="edit-admin-password"
+                type="password"
+                name="password"
+                autoComplete="new-password"
+                value={data.password}
+                onChange={handleChange}
+                placeholder="Để trống nếu giữ nguyên mật khẩu hiện tại"
+                className={`border p-[8px_12px] text-[0.9rem] w-full outline-none rounded-sm ${
+                  errors.password
+                    ? "border-red-500"
+                    : "border-gray-300 focus:border-gray-500"
+                }`}
+              />
+              {errors.password && (
+                <p className="text-xs text-red-600">{errors.password}</p>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex justify-start gap-4">

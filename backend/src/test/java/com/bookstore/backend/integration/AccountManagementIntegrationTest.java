@@ -33,6 +33,12 @@ import com.bookstore.backend.service.UserService;
 import com.bookstore.backend.utils.JwtUtils;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -629,5 +635,216 @@ class AccountManagementIntegrationTest {
     assertThat(cartRepository.findByUserId(customerUser.getId())).isPresent();
     assertThat(cartItemRepository.count()).isEqualTo(1);
     assertThat(addressRepository.findByUserId(customerUser.getId())).hasSize(1);
+  }
+
+  @Test
+  void admin_cannotResetOwnPasswordViaAdminPut_andCanResetOtherUserPassword() throws Exception {
+    String adminToken = bearer(adminUser);
+    String oldAdminHash = adminUser.getPassword();
+
+    // 1. Admin tự gửi password qua PUT /api/user/{self} -> bị chặn 409 kèm hướng dẫn trang cá nhân
+    mockMvc
+        .perform(
+            put("/api/user/" + adminUser.getId())
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"fullname\":\"Quản trị viên Góc Bút\",\"email\":\""
+                        + adminUser.getEmail()
+                        + "\",\"password\":\"Bypassed123!\",\"role\":0,\"status\":1}"))
+        .andExpect(status().isConflict())
+        .andExpect(
+            jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Thông tin cá nhân")));
+
+    // Mật khẩu cũ của Admin vẫn nguyên vẹn 100%
+    User unchangedAdmin = userRepository.findById(adminUser.getId()).orElseThrow();
+    assertThat(unchangedAdmin.getPassword()).isEqualTo(oldAdminHash);
+    mockMvc
+        .perform(
+            post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"email\":\""
+                        + adminUser.getEmail()
+                        + "\",\"password\":\""
+                        + RAW_PASS
+                        + "\"}"))
+        .andExpect(status().isOk());
+
+    // 2. Admin cập nhật họ tên của chính mình KHÔNG truyền password -> 200 OK, mật khẩu giữ nguyên
+    mockMvc
+        .perform(
+            put("/api/user/" + adminUser.getId())
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"fullname\":\"Quản trị viên Đã Cập Nhật\",\"email\":\""
+                        + adminUser.getEmail()
+                        + "\",\"role\":0,\"status\":1}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.fullname").value("Quản trị viên Đã Cập Nhật"))
+        .andExpect(jsonPath("$.password").doesNotExist());
+    assertThat(userRepository.findById(adminUser.getId()).orElseThrow().getPassword())
+        .isEqualTo(oldAdminHash);
+
+    // 3. Admin đặt lại mật khẩu cho tài khoản khác (salesUser) -> 200 OK
+    mockMvc
+        .perform(
+            put("/api/user/" + salesUser.getId())
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"fullname\":\"Nguyễn Bán Hàng\",\"email\":\""
+                        + salesUser.getEmail()
+                        + "\",\"password\":\"ResetStaff99!\",\"role\":1,\"status\":1}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.password").doesNotExist());
+
+    mockMvc
+        .perform(
+            post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"email\":\"" + salesUser.getEmail() + "\",\"password\":\"ResetStaff99!\"}"))
+        .andExpect(status().isOk());
+
+    // 4. Đổi mật khẩu qua PATCH /api/user/me/password vẫn yêu cầu mật khẩu hiện tại & hoạt động
+    mockMvc
+        .perform(
+            patch("/api/user/me/password")
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"currentPassword\":\""
+                        + RAW_PASS
+                        + "\",\"newPassword\":\"AdminSelfNew99!\"}"))
+        .andExpect(status().isOk());
+
+    mockMvc
+        .perform(
+            post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"email\":\""
+                        + adminUser.getEmail()
+                        + "\",\"password\":\"AdminSelfNew99!\"}"))
+        .andExpect(status().isOk());
+  }
+
+  @Test
+  void concurrentLastActiveAdminProtection_twoAdminsLockingEachOther_keepsOneActiveAdmin()
+      throws Exception {
+    User adminB =
+        userRepository.save(
+            User.builder()
+                .email("admin.b.concurrent@gocbut.example")
+                .fullname("Quản trị viên B")
+                .password(passwordEncoder.encode(RAW_PASS))
+                .role(UserRole.ADMIN.getCode())
+                .status(1)
+                .createdAt(LocalDateTime.now())
+                .build());
+
+    CountDownLatch ready = new CountDownLatch(2);
+    CountDownLatch start = new CountDownLatch(1);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      Callable<String> tx1 =
+          () -> {
+            ready.countDown();
+            start.await(5, TimeUnit.SECONDS);
+            try {
+              userService.updateUserStatus(adminB.getId(), 0, adminUser.getId());
+              return "SUCCESS";
+            } catch (IllegalStateException ex) {
+              return "CONFLICT";
+            }
+          };
+
+      Callable<String> tx2 =
+          () -> {
+            ready.countDown();
+            start.await(5, TimeUnit.SECONDS);
+            try {
+              userService.updateUserStatus(adminUser.getId(), 0, adminB.getId());
+              return "SUCCESS";
+            } catch (IllegalStateException ex) {
+              return "CONFLICT";
+            }
+          };
+
+      Future<String> f1 = pool.submit(tx1);
+      Future<String> f2 = pool.submit(tx2);
+      assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+      start.countDown();
+
+      List<String> results = List.of(f1.get(15, TimeUnit.SECONDS), f2.get(15, TimeUnit.SECONDS));
+      assertThat(results).containsExactlyInAnyOrder("SUCCESS", "CONFLICT");
+      assertThat(userRepository.countByRoleAndStatus(UserRole.ADMIN.getCode(), 1)).isEqualTo(1L);
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  @Test
+  void concurrentLastActiveAdminProtection_demoteAndDelete_keepsOneActiveAdmin() throws Exception {
+    User adminB =
+        userRepository.save(
+            User.builder()
+                .email("admin.b.demote@gocbut.example")
+                .fullname("Quản trị viên B2")
+                .password(passwordEncoder.encode(RAW_PASS))
+                .role(UserRole.ADMIN.getCode())
+                .status(1)
+                .createdAt(LocalDateTime.now())
+                .build());
+
+    CountDownLatch ready = new CountDownLatch(2);
+    CountDownLatch start = new CountDownLatch(1);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      Callable<String> txDemote =
+          () -> {
+            ready.countDown();
+            start.await(5, TimeUnit.SECONDS);
+            try {
+              userService.updateUser(
+                  adminB.getId(),
+                  com.bookstore.backend.dto.UserDTO.builder()
+                      .fullname("Quản trị viên B2")
+                      .email(adminB.getEmail())
+                      .role(UserRole.SALES_STAFF.getCode())
+                      .status(1)
+                      .build(),
+                  adminUser.getId());
+              return "SUCCESS";
+            } catch (IllegalStateException ex) {
+              return "CONFLICT";
+            }
+          };
+
+      Callable<String> txDelete =
+          () -> {
+            ready.countDown();
+            start.await(5, TimeUnit.SECONDS);
+            try {
+              userService.deleteUser(adminUser.getId(), adminB.getId());
+              return "SUCCESS";
+            } catch (IllegalStateException ex) {
+              return "CONFLICT";
+            }
+          };
+
+      Future<String> f1 = pool.submit(txDemote);
+      Future<String> f2 = pool.submit(txDelete);
+      assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+      start.countDown();
+
+      List<String> results = List.of(f1.get(15, TimeUnit.SECONDS), f2.get(15, TimeUnit.SECONDS));
+      assertThat(results).containsExactlyInAnyOrder("SUCCESS", "CONFLICT");
+      assertThat(userRepository.countByRoleAndStatus(UserRole.ADMIN.getCode(), 1)).isEqualTo(1L);
+    } finally {
+      pool.shutdownNow();
+    }
   }
 }

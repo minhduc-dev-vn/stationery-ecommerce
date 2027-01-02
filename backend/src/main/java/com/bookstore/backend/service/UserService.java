@@ -129,9 +129,14 @@ public class UserService {
         && Integer.valueOf(1).equals(user.getStatus());
   }
 
-  private void ensureNotLastActiveAdmin(String actionErrorMessage) {
-    long activeAdmins = userRepository.countByRoleAndStatus(UserRole.ADMIN.getCode(), 1);
-    if (activeAdmins <= 1) {
+  // Khóa PESSIMISTIC_WRITE toàn bộ Admin đang hoạt động theo thứ tự id tăng dần cố định
+  // để tuần tự hóa các giao dịch đồng thời và tránh deadlock trên MySQL InnoDB.
+  private List<User> lockActiveAdmins() {
+    return userRepository.findByRoleAndStatusOrderByIdAscForUpdate(UserRole.ADMIN.getCode(), 1);
+  }
+
+  private void ensureNotLastActiveAdmin(List<User> lockedActiveAdmins, String actionErrorMessage) {
+    if (lockedActiveAdmins == null || lockedActiveAdmins.size() <= 1) {
       throw new IllegalStateException(actionErrorMessage);
     }
   }
@@ -302,6 +307,17 @@ public class UserService {
       throw new IllegalArgumentException("Thông tin cập nhật không hợp lệ");
     }
 
+    boolean isSelf = actorUserId != null && actorUserId.equals(id);
+    if (isSelf && userDTO.getPassword() != null && !userDTO.getPassword().isEmpty()) {
+      throw new IllegalStateException(
+          "Không thể tự đặt lại mật khẩu qua trang quản trị. Vui lòng sử dụng chức năng Đổi mật khẩu trong trang Thông tin cá nhân.");
+    }
+
+    boolean mayReduceActiveAdmin =
+        (userDTO.getRole() != null && userDTO.getRole() != UserRole.ADMIN.getCode())
+            || Integer.valueOf(0).equals(userDTO.getStatus());
+    List<User> lockedActiveAdmins = mayReduceActiveAdmin ? lockActiveAdmins() : null;
+
     return userRepository
         .findById(id)
         .map(
@@ -340,8 +356,7 @@ public class UserService {
                       "Không thể chuyển đổi giữa tài khoản khách hàng và tài khoản nhân viên");
                 }
 
-                if (actorUserId != null
-                    && actorUserId.equals(id)
+                if (isSelf
                     && Integer.valueOf(UserRole.ADMIN.getCode()).equals(user.getRole())
                     && requestedRole != UserRole.ADMIN.getCode()) {
                   throw new IllegalStateException(
@@ -354,18 +369,20 @@ public class UserService {
               Integer targetStatus = user.getStatus();
               if (userDTO.getStatus() != null) {
                 validateStatus(userDTO.getStatus());
-                if (actorUserId != null && actorUserId.equals(id) && userDTO.getStatus() == 0) {
+                if (isSelf && userDTO.getStatus() == 0) {
                   throw new IllegalStateException("Bạn không thể tự khóa tài khoản của chính mình");
                 }
                 targetStatus = userDTO.getStatus();
               }
 
-              // Bảo toàn quản trị viên hoạt động cuối cùng của hệ thống
+              // Bảo toàn quản trị viên hoạt động cuối cùng của hệ thống (dưới khóa
+              // PESSIMISTIC_WRITE)
               boolean willRemainActiveAdmin =
                   Integer.valueOf(UserRole.ADMIN.getCode()).equals(targetRole)
                       && Integer.valueOf(1).equals(targetStatus);
               if (isActiveAdmin(user) && !willRemainActiveAdmin) {
                 ensureNotLastActiveAdmin(
+                    lockedActiveAdmins,
                     "Không thể khóa hoặc hạ quyền quản trị viên hoạt động cuối cùng của hệ thống");
               }
 
@@ -393,13 +410,16 @@ public class UserService {
       throw new IllegalStateException("Bạn không thể tự khóa tài khoản của chính mình");
     }
 
+    List<User> lockedActiveAdmins = status == 0 ? lockActiveAdmins() : null;
+
     User user =
         userRepository
             .findById(id)
             .orElseThrow(() -> new EntityNotFoundException("Người dùng không tìm thấy"));
 
     if (isActiveAdmin(user) && status == 0) {
-      ensureNotLastActiveAdmin("Không thể khóa quản trị viên hoạt động cuối cùng của hệ thống");
+      ensureNotLastActiveAdmin(
+          lockedActiveAdmins, "Không thể khóa quản trị viên hoạt động cuối cùng của hệ thống");
     }
 
     user.setStatus(status);
@@ -419,13 +439,16 @@ public class UserService {
       throw new IllegalStateException("Bạn không thể tự xóa tài khoản của chính mình");
     }
 
+    List<User> lockedActiveAdmins = lockActiveAdmins();
+
     User user =
         userRepository
             .findById(id)
             .orElseThrow(() -> new EntityNotFoundException("Người dùng không tìm thấy"));
 
     if (isActiveAdmin(user)) {
-      ensureNotLastActiveAdmin("Không thể xóa quản trị viên hoạt động cuối cùng của hệ thống");
+      ensureNotLastActiveAdmin(
+          lockedActiveAdmins, "Không thể xóa quản trị viên hoạt động cuối cùng của hệ thống");
     }
 
     if (orderRepository.existsByUser(user)) {

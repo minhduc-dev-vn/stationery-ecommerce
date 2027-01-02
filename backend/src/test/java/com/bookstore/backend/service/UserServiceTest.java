@@ -238,6 +238,43 @@ class UserServiceTest {
   }
 
   @Test
+  void testUpdateUser_PreventSelfPasswordReset() {
+    UserDTO dto =
+        UserDTO.builder()
+            .fullname("Admin System")
+            .email("admin@gmail.com")
+            .password("newpass999")
+            .role(0)
+            .status(1)
+            .build();
+
+    assertThrows(
+        IllegalStateException.class, () -> userService.updateUser("admin-1", dto, "admin-1"));
+    assertEquals("$2a$10$hashAdmin", admin.getPassword());
+    verify(passwordEncoder, never()).encode(any());
+    verify(userRepository, never()).save(any());
+  }
+
+  @Test
+  void testUpdateUser_SelfProfileWithoutPassword_Success() {
+    when(userRepository.findById("admin-1")).thenReturn(Optional.of(admin));
+    when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+    UserDTO dto =
+        UserDTO.builder()
+            .fullname("Admin System Updated")
+            .email("admin@gmail.com")
+            .role(0)
+            .status(1)
+            .build();
+
+    UserDTO result = userService.updateUser("admin-1", dto, "admin-1");
+    assertEquals("Admin System Updated", result.getFullname());
+    assertEquals("$2a$10$hashAdmin", admin.getPassword());
+    verify(passwordEncoder, never()).encode(any());
+  }
+
+  @Test
   void testUpdateUser_PreventSelfDemote() {
     when(userRepository.findById("admin-1")).thenReturn(Optional.of(admin));
     UserDTO dto = UserDTO.builder().role(1).build();
@@ -257,8 +294,8 @@ class UserServiceTest {
 
   @Test
   void testUpdateUser_PreventDemotingLastActiveAdmin() {
+    when(userRepository.findByRoleAndStatusOrderByIdAscForUpdate(0, 1)).thenReturn(List.of(admin));
     when(userRepository.findById("admin-1")).thenReturn(Optional.of(admin));
-    when(userRepository.countByRoleAndStatus(0, 1)).thenReturn(1L);
     UserDTO dto = UserDTO.builder().role(1).build();
 
     assertThrows(
@@ -268,6 +305,7 @@ class UserServiceTest {
   // Cập nhật status người dùng
   @Test
   void testUpdateUserStatus_Success() {
+    when(userRepository.findByRoleAndStatusOrderByIdAscForUpdate(0, 1)).thenReturn(List.of(admin));
     when(userRepository.findById("u1")).thenReturn(Optional.of(salesStaff));
     when(userRepository.save(salesStaff)).thenReturn(salesStaff);
 
@@ -285,8 +323,8 @@ class UserServiceTest {
 
   @Test
   void testUpdateUserStatus_PreventLockingLastActiveAdmin() {
+    when(userRepository.findByRoleAndStatusOrderByIdAscForUpdate(0, 1)).thenReturn(List.of(admin));
     when(userRepository.findById("admin-1")).thenReturn(Optional.of(admin));
-    when(userRepository.countByRoleAndStatus(0, 1)).thenReturn(1L);
 
     assertThrows(
         IllegalStateException.class,
@@ -295,6 +333,7 @@ class UserServiceTest {
 
   @Test
   void testUpdateUserStatus_NotFound() {
+    when(userRepository.findByRoleAndStatusOrderByIdAscForUpdate(0, 1)).thenReturn(List.of(admin));
     when(userRepository.findById("u1")).thenReturn(Optional.empty());
     assertThrows(
         EntityNotFoundException.class, () -> userService.updateUserStatus("u1", 0, "admin-1"));
@@ -303,6 +342,7 @@ class UserServiceTest {
   // Xóa người dùng
   @Test
   void testDeleteUser_Success() {
+    when(userRepository.findByRoleAndStatusOrderByIdAscForUpdate(0, 1)).thenReturn(List.of(admin));
     when(userRepository.findById("u2")).thenReturn(Optional.of(customer));
     when(orderRepository.existsByUser(customer)).thenReturn(false);
 
@@ -322,8 +362,8 @@ class UserServiceTest {
 
   @Test
   void testDeleteUser_PreventDeletingLastActiveAdmin() {
+    when(userRepository.findByRoleAndStatusOrderByIdAscForUpdate(0, 1)).thenReturn(List.of(admin));
     when(userRepository.findById("admin-1")).thenReturn(Optional.of(admin));
-    when(userRepository.countByRoleAndStatus(0, 1)).thenReturn(1L);
 
     assertThrows(
         IllegalStateException.class, () -> userService.deleteUser("admin-1", "other-admin"));
