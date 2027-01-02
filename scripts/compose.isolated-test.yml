@@ -1,0 +1,22 @@
+services:
+  mysql-isolated:
+    image: mysql:8.0
+    ports:
+      - "127.0.0.1:${ISOLATED_MYSQL_PORT:?Set ISOLATED_MYSQL_PORT (>= 3320, never 3307/3308)}:3306"
+    environment:
+      MYSQL_DATABASE: ${ISOLATED_DB_NAME:?Set ISOLATED_DB_NAME}
+      MYSQL_USER: ${ISOLATED_DB_USER:?Set ISOLATED_DB_USER}
+      MYSQL_PASSWORD: ${ISOLATED_DB_PASSWORD:?Set ISOLATED_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${ISOLATED_DB_ROOT_PASSWORD:?Set ISOLATED_DB_ROOT_PASSWORD}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    volumes:
+      - isolated_test_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" -e "SELECT 1"']
+      interval: 2s
+      timeout: 5s
+      retries: 45
+      start_period: 15s
+
+volumes:
+  isolated_test_data:

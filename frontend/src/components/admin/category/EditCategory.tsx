@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { getApiErrorMessage } from "../../../api/httpClient";
 import useGetCategory from "../../../hooks/admin/useGetCategory";
 import useUpdateCategory from "../../../hooks/admin/useUpdateCategory";
+import { confirmCategoryStatusChange } from "../../../utils/categoryStatusConfirm";
 import Loading from "../../Loading";
 
 interface FormErrors {
@@ -29,6 +30,7 @@ function EditCategory() {
     status: "1",
   });
   const [errors, setErrors] = useState<FormErrors>({});
+  const [isConfirming, setIsConfirming] = useState(false);
 
   useEffect(() => {
     if (category) {
@@ -73,13 +75,31 @@ function EditCategory() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isLoading || !validateForm()) return;
+    if (isLoading || isConfirming || !validateForm()) return;
 
     const normalizedName = data.name.trim().replace(/\s+/g, " ");
+    const nextStatus = Number(data.status);
+    const previousStatus = category?.status ?? 1;
+
+    if (previousStatus !== nextStatus) {
+      setIsConfirming(true);
+      try {
+        const confirmed = await confirmCategoryStatusChange(
+          nextStatus,
+          normalizedName
+        );
+        if (!confirmed) {
+          return;
+        }
+      } finally {
+        setIsConfirming(false);
+      }
+    }
+
     try {
       await updateCategory({
         name: normalizedName,
-        status: Number(data.status),
+        status: nextStatus,
       });
       navigate("/admin/categories");
     } catch (err) {
@@ -230,7 +250,7 @@ function EditCategory() {
 
         <div className="flex justify-start gap-4">
           <button
-            disabled={isLoading}
+            disabled={isLoading || isConfirming}
             type="submit"
             className="px-5 py-2 bg-[#C62028] hover:bg-[#a81a21] text-white text-[0.9rem] font-medium rounded-sm cursor-pointer disabled:opacity-60"
           >
