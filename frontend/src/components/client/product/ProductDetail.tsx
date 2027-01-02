@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { FiMinus, FiPlus, FiShoppingCart } from "react-icons/fi";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAddItemToCart } from "../../../hooks/client/useAddItemToCart";
 import useGetProductDetail from "../../../hooks/client/useGetProductDetail";
 import useGetCurrentUser from "../../../hooks/useGetCurrentUser";
-import { isCustomerRole } from "../../../utils/auth";
+import {
+  isCustomerRole,
+  type ProductReturnState,
+  sanitizeReturnQuantity,
+} from "../../../utils/auth";
 import {
   FALLBACK_PRODUCT_IMAGE,
   formatVnd,
@@ -18,18 +22,32 @@ const MAX_CART_ITEM_QUANTITY = 15;
 
 function ProductDetail() {
   const { slug } = useParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const { product, isLoading, error } = useGetProductDetail(slug);
   const { user } = useGetCurrentUser("client");
   const { addItem, isLoading: isAdding } = useAddItemToCart();
 
+  const returnState = (location.state as ProductReturnState | null) ?? null;
+  const restoredQty = sanitizeReturnQuantity(returnState?.selectedQuantity);
+
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
-  const [quantity, setQuantity] = useState(1);
+  const [quantity, setQuantity] = useState(restoredQty ?? 1);
 
   useEffect(() => {
     setSelectedImageIdx(0);
-    setQuantity(1);
-  }, [slug]);
+    setQuantity(restoredQty ?? 1);
+  }, [slug, restoredQty]);
+
+  useEffect(() => {
+    if (!product) return;
+    const maxAllowed = Math.min(MAX_CART_ITEM_QUANTITY, product.stock ?? 0);
+    if (maxAllowed <= 0) {
+      setQuantity(1);
+      return;
+    }
+    setQuantity((prev) => Math.min(Math.max(1, prev), maxAllowed));
+  }, [product]);
 
   if (isLoading) {
     return (
@@ -75,7 +93,12 @@ function ProductDetail() {
   const ensureCustomerLogin = (): boolean => {
     if (!user || !isCustomerRole(user.role)) {
       toast("Vui lòng đăng nhập tài khoản khách hàng để mua sắm.");
-      navigate("/login");
+      navigate("/login", {
+        state: {
+          from: `/product/${product.slug}`,
+          selectedQuantity: Math.min(Math.max(1, quantity), maxSelectable),
+        } satisfies ProductReturnState,
+      });
       return false;
     }
     return true;

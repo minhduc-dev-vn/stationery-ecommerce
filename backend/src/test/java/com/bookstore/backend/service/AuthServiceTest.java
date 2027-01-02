@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -75,16 +76,36 @@ class AuthServiceTest {
   void testLogin_EmailNotFound() {
     when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.empty());
 
-    assertThrows(IllegalArgumentException.class, () -> authService.login(request));
+    IllegalArgumentException ex =
+        assertThrows(IllegalArgumentException.class, () -> authService.login(request));
+    assertEquals(AuthService.LOGIN_FAILED_MESSAGE, ex.getMessage());
+    verify(jwtUtils, never()).generateToken(any());
   }
 
-  // Tài khoản đã bị chặn
+  // Tài khoản đã bị khóa (đúng mật khẩu) — không cấp JWT, trả thông báo chuẩn hóa
   @Test
   void testLogin_UserLocked() {
     user.setStatus(0);
     when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(user));
+    when(passwordEncoder.matches("123456", "$2a$10$encrypted")).thenReturn(true);
 
-    assertThrows(IllegalArgumentException.class, () -> authService.login(request));
+    IllegalArgumentException ex =
+        assertThrows(IllegalArgumentException.class, () -> authService.login(request));
+    assertEquals(AuthService.LOGIN_FAILED_MESSAGE, ex.getMessage());
+    verify(jwtUtils, never()).generateToken(any());
+  }
+
+  // Tài khoản đã bị khóa (sai mật khẩu) — xác minh mật khẩu trước, không lộ trạng thái khóa
+  @Test
+  void testLogin_UserLockedWrongPassword() {
+    user.setStatus(0);
+    when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(user));
+    when(passwordEncoder.matches("123456", "$2a$10$encrypted")).thenReturn(false);
+
+    IllegalArgumentException ex =
+        assertThrows(IllegalArgumentException.class, () -> authService.login(request));
+    assertEquals(AuthService.LOGIN_FAILED_MESSAGE, ex.getMessage());
+    verify(jwtUtils, never()).generateToken(any());
   }
 
   // Sai mật khẩu
@@ -93,7 +114,10 @@ class AuthServiceTest {
     when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(user));
     when(passwordEncoder.matches("123456", "$2a$10$encrypted")).thenReturn(false);
 
-    assertThrows(IllegalArgumentException.class, () -> authService.login(request));
+    IllegalArgumentException ex =
+        assertThrows(IllegalArgumentException.class, () -> authService.login(request));
+    assertEquals(AuthService.LOGIN_FAILED_MESSAGE, ex.getMessage());
+    verify(jwtUtils, never()).generateToken(any());
   }
 
   // Lấy thông tin tài khoản từ token

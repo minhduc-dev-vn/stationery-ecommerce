@@ -46,6 +46,15 @@ function CheckoutForm() {
     [provinces, form.city]
   );
 
+  const provinceWards = selectedProvince?.wards ?? [];
+  const hasWardOptions = hasProvinces && provinceWards.length > 0;
+  const hasCustomCity =
+    Boolean(form.city.trim()) && hasProvinces && !selectedProvince;
+  const hasCustomWard =
+    Boolean(form.ward.trim()) &&
+    hasWardOptions &&
+    !provinceWards.some((w) => w.name === form.ward);
+
   // Tự động điền địa chỉ đầu tiên nếu khách đã lưu sổ địa chỉ
   useEffect(() => {
     if (!initializedAddr && addresses.length > 0) {
@@ -351,6 +360,9 @@ function CheckoutForm() {
                     className="w-full border border-gray-300 rounded-sm px-3 py-2 text-sm bg-white outline-none focus:border-gray-500"
                   >
                     <option value="">Chọn Tỉnh/Thành phố</option>
+                    {hasCustomCity && (
+                      <option value={form.city}>{form.city} (đã lưu)</option>
+                    )}
                     {provinces.map((p) => (
                       <option key={p.id} value={p.province}>
                         {p.province}
@@ -379,7 +391,7 @@ function CheckoutForm() {
                 >
                   Phường / Xã <span className="text-red-500">*</span>
                 </label>
-                {hasProvinces && selectedProvince?.wards?.length ? (
+                {hasWardOptions ? (
                   <select
                     id="checkout-ward"
                     required
@@ -390,7 +402,10 @@ function CheckoutForm() {
                     className="w-full border border-gray-300 rounded-sm px-3 py-2 text-sm bg-white outline-none focus:border-gray-500"
                   >
                     <option value="">Chọn Phường/Xã</option>
-                    {selectedProvince.wards.map((w, idx) => (
+                    {hasCustomWard && (
+                      <option value={form.ward}>{form.ward} (đã lưu)</option>
+                    )}
+                    {provinceWards.map((w, idx) => (
                       <option key={idx} value={w.name}>
                         {w.name}
                       </option>

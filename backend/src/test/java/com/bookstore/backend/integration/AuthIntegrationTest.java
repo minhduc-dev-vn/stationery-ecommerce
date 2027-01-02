@@ -12,6 +12,7 @@ import com.bookstore.backend.dto.LoginRequest;
 import com.bookstore.backend.dto.LoginResponse;
 import com.bookstore.backend.entities.User;
 import com.bookstore.backend.repository.UserRepository;
+import com.bookstore.backend.service.AuthService;
 import com.bookstore.backend.utils.JwtUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.transaction.Transactional;
@@ -97,7 +98,9 @@ class AuthIntegrationTest {
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
-        .andExpect(status().isBadRequest());
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value(AuthService.LOGIN_FAILED_MESSAGE))
+        .andExpect(jsonPath("$.token").doesNotExist());
   }
 
   // Đăng nhập - email không tìm thấy
@@ -111,24 +114,38 @@ class AuthIntegrationTest {
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
-        .andExpect(status().isBadRequest());
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value(AuthService.LOGIN_FAILED_MESSAGE))
+        .andExpect(jsonPath("$.token").doesNotExist());
   }
 
-  // Đăng nhập - tài khoản bị khóa
+  // Đăng nhập - tài khoản bị khóa (đúng hoặc sai mật khẩu đều trả cùng phản hồi chuẩn hóa)
   @Test
   void testLoginUserLocked() throws Exception {
     user.setStatus(0);
     userRepository.save(user);
 
-    LoginRequest request = new LoginRequest("user@gmail.com", "123456");
-
+    LoginRequest correctPassRequest = new LoginRequest("user@gmail.com", "123456");
     mockMvc
         .perform(
             post("/api/auth/login")
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request)))
-        .andExpect(status().isBadRequest());
+                .content(objectMapper.writeValueAsString(correctPassRequest)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value(AuthService.LOGIN_FAILED_MESSAGE))
+        .andExpect(jsonPath("$.token").doesNotExist());
+
+    LoginRequest wrongPassRequest = new LoginRequest("user@gmail.com", "wrong-password");
+    mockMvc
+        .perform(
+            post("/api/auth/login")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(wrongPassRequest)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value(AuthService.LOGIN_FAILED_MESSAGE))
+        .andExpect(jsonPath("$.token").doesNotExist());
   }
 
   // /me WITHOUT TOKEN → 401

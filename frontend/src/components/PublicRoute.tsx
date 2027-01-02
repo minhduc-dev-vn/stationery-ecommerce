@@ -1,10 +1,13 @@
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import useGetCurrentUser from "../hooks/useGetCurrentUser";
 import {
   type AuthScope,
   getDefaultRouteByRole,
   isCustomerRole,
   isStaffRole,
+  type ProductReturnState,
+  sanitizeProductReturnPath,
+  sanitizeReturnQuantity,
 } from "../utils/auth";
 import Loading from "./Loading";
 
@@ -15,6 +18,7 @@ interface PublicRouteProps {
 }
 
 const PublicRoute = ({ children, redirectPath, type }: PublicRouteProps) => {
+  const location = useLocation();
   const { user, hasToken, isLoading } = useGetCurrentUser(type);
 
   if (hasToken && isLoading) {
@@ -39,6 +43,26 @@ const PublicRoute = ({ children, redirectPath, type }: PublicRouteProps) => {
     }
 
     if (type === "client" && isCustomerRole(user.role)) {
+      const returnState = (location.state as ProductReturnState | null) ?? null;
+      const safeReturnPath = sanitizeProductReturnPath(returnState?.from);
+      const safeReturnQty = sanitizeReturnQuantity(
+        returnState?.selectedQuantity
+      );
+      if (safeReturnPath) {
+        return (
+          <Navigate
+            to={safeReturnPath}
+            replace
+            state={
+              safeReturnQty
+                ? ({
+                    selectedQuantity: safeReturnQty,
+                  } satisfies ProductReturnState)
+                : undefined
+            }
+          />
+        );
+      }
       return <Navigate to={redirectPath || "/"} replace />;
     }
   }

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "react-hot-toast";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useSWRConfig } from "swr";
 import {
   adminApi,
@@ -17,11 +17,15 @@ import {
   isCustomerRole,
   isScopedCacheKey,
   isStaffRole,
+  type ProductReturnState,
+  sanitizeProductReturnPath,
+  sanitizeReturnQuantity,
   setAuthToken,
 } from "../utils/auth";
 
 export default function useLogin(scope: AuthScope = "client") {
   const [isLoading, setIsLoading] = useState(false);
+  const location = useLocation();
   const navigate = useNavigate();
   const { mutate } = useSWRConfig();
 
@@ -93,7 +97,26 @@ export default function useLogin(scope: AuthScope = "client") {
 
       toast.dismiss();
       toast.success("Đăng nhập thành công");
-      navigate(getDefaultRouteByRole(currentUser.role), { replace: true });
+
+      const returnState =
+        scope === "client"
+          ? ((location.state as ProductReturnState | null) ?? null)
+          : null;
+      const safeReturnPath = sanitizeProductReturnPath(returnState?.from);
+      const safeReturnQty = sanitizeReturnQuantity(
+        returnState?.selectedQuantity
+      );
+
+      if (scope === "client" && safeReturnPath) {
+        navigate(safeReturnPath, {
+          replace: true,
+          state: safeReturnQty
+            ? ({ selectedQuantity: safeReturnQty } satisfies ProductReturnState)
+            : undefined,
+        });
+      } else {
+        navigate(getDefaultRouteByRole(currentUser.role), { replace: true });
+      }
       return true;
     } catch (err: unknown) {
       clearAuthToken(scope);

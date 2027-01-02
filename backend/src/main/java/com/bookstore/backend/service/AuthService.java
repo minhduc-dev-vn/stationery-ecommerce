@@ -76,6 +76,9 @@ public class AuthService {
         .build();
   }
 
+  public static final String LOGIN_FAILED_MESSAGE =
+      "Email hoặc mật khẩu không chính xác hoặc tài khoản không khả dụng";
+
   // Đăng nhập
   public LoginResponse login(LoginRequest request) {
     if (request == null
@@ -83,20 +86,20 @@ public class AuthService {
         || request.getEmail().isBlank()
         || request.getPassword() == null
         || request.getPassword().isEmpty()) {
-      throw new IllegalArgumentException("Email hoặc mật khẩu không chính xác");
+      throw new IllegalArgumentException(LOGIN_FAILED_MESSAGE);
     }
 
     User user =
         userRepository
             .findByEmail(request.getEmail().trim())
-            .orElseThrow(() -> new IllegalArgumentException("Email hoặc mật khẩu không chính xác"));
-
-    if (!Integer.valueOf(1).equals(user.getStatus())) {
-      throw new IllegalArgumentException("Tài khoản của bạn đã bị khóa");
-    }
+            .orElseThrow(() -> new IllegalArgumentException(LOGIN_FAILED_MESSAGE));
 
     if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
-      throw new IllegalArgumentException("Email hoặc mật khẩu không chính xác");
+      throw new IllegalArgumentException(LOGIN_FAILED_MESSAGE);
+    }
+
+    if (!Integer.valueOf(1).equals(user.getStatus())) {
+      throw new IllegalArgumentException(LOGIN_FAILED_MESSAGE);
     }
 
     String token = jwtUtils.generateToken(user);

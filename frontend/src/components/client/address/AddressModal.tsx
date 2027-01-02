@@ -47,6 +47,15 @@ function AddressModal({
     [provinces, data.city]
   );
 
+  const provinceWards = selectedProvince?.wards ?? [];
+  const hasWardOptions = hasProvinces && provinceWards.length > 0;
+  const hasCustomCity =
+    Boolean(data.city.trim()) && hasProvinces && !selectedProvince;
+  const hasCustomWard =
+    Boolean(data.ward.trim()) &&
+    hasWardOptions &&
+    !provinceWards.some((w) => w.name === data.ward);
+
   useEffect(() => {
     if (!addressId) {
       setData({
@@ -216,6 +225,9 @@ function AddressModal({
                       className="bg-gray-50 border border-gray-300 text-[0.9rem] rounded-sm block w-full p-2 outline-0"
                     >
                       <option value="">Chọn Tỉnh/Thành phố</option>
+                      {hasCustomCity && (
+                        <option value={data.city}>{data.city} (đã lưu)</option>
+                      )}
                       {provinces.map((province) => (
                         <option key={province.id} value={province.province}>
                           {province.province}
@@ -240,7 +252,7 @@ function AddressModal({
                   <label htmlFor="ward" className="block text-[0.9rem] font-medium">
                     Phường/Xã
                   </label>
-                  {hasProvinces && selectedProvince?.wards?.length ? (
+                  {hasWardOptions ? (
                     <select
                       id="ward"
                       name="ward"
@@ -250,7 +262,10 @@ function AddressModal({
                       className="bg-gray-50 border border-gray-300 text-[0.9rem] rounded-sm block w-full p-2 outline-0"
                     >
                       <option value="">Chọn Phường/Xã</option>
-                      {selectedProvince.wards.map((ward, idx) => (
+                      {hasCustomWard && (
+                        <option value={data.ward}>{data.ward} (đã lưu)</option>
+                      )}
+                      {provinceWards.map((ward, idx) => (
                         <option key={idx} value={ward.name}>
                           {ward.name}
                         </option>

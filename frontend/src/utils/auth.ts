@@ -88,6 +88,28 @@ export function getLoginPathByScope(scope: AuthScope): string {
   return scope === "admin" ? "/admin/login" : "/login";
 }
 
+export interface ProductReturnState {
+  from?: string;
+  selectedQuantity?: number;
+}
+
+const SAFE_PRODUCT_ROUTE_REGEX = /^\/product\/[a-zA-Z0-9-]+$/;
+
+export function sanitizeProductReturnPath(rawPath: unknown): string | null {
+  if (typeof rawPath !== "string") return null;
+  const trimmed = rawPath.trim();
+  if (!SAFE_PRODUCT_ROUTE_REGEX.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
+export function sanitizeReturnQuantity(rawQty: unknown): number | null {
+  if (typeof rawQty !== "number" || !Number.isInteger(rawQty)) return null;
+  if (rawQty < 1 || rawQty > 15) return null;
+  return rawQty;
+}
+
 export function getAuthToken(scope: AuthScope): string | null {
   try {
     if (typeof window === "undefined") return null;
