@@ -227,4 +227,40 @@ class OrderRepositoryTest {
 
     assertThat(results).hasSize(1);
   }
+
+  @Test
+  void sumRange_respectsExactDayBoundaries_excludesNextDayAndDoesNotDoubleCountMultiItemOrders() {
+    LocalDateTime start = LocalDateTime.of(2027, 1, 2, 0, 0, 0);
+    LocalDateTime nextDay = LocalDateTime.of(2027, 1, 3, 0, 0, 0);
+
+    // Đúng mốc 00:00:00 (được tính) - gồm 2 dòng OrderDetail (không được nhân đôi doanh thu)
+    Order atMidnight = createOrder("DAY_START", 3, LocalDateTime.of(2027, 1, 2, 0, 0, 0));
+    addOrderDetail(atMidnight, 2);
+    addOrderDetail(atMidnight, 3);
+
+    // Đúng mốc 23:59:59.999999 (được tính)
+    Order atEndOfDay =
+        createOrder("DAY_END", 3, LocalDateTime.of(2027, 1, 2, 23, 59, 59, 999_999_000));
+    addOrderDetail(atEndOfDay, 4);
+
+    // Đúng mốc 00:00:00 ngày kế tiếp (KHÔNG được tính vào ngày hôm nay)
+    Order atNextDay = createOrder("NEXT_DAY", 3, LocalDateTime.of(2027, 1, 3, 0, 0, 0));
+    addOrderDetail(atNextDay, 7);
+
+    // Các trạng thái khác 3 (chờ thanh toán -1, đã hủy 4, trả hàng 5) KHÔNG được tính
+    Order unpaid = createOrder("UNPAID", -1, LocalDateTime.of(2027, 1, 2, 12, 0, 0));
+    addOrderDetail(unpaid, 10);
+    Order cancelled = createOrder("CANCELLED", 4, LocalDateTime.of(2027, 1, 2, 13, 0, 0));
+    addOrderDetail(cancelled, 10);
+    Order returned = createOrder("RETURNED", 5, LocalDateTime.of(2027, 1, 2, 14, 0, 0));
+    addOrderDetail(returned, 10);
+
+    Long revenue = orderRepository.sumTotalByStatusAndCreatedAtRange(3, start, nextDay);
+    Long quantity = orderRepository.sumQuantityByStatusAndCreatedAtRange(3, start, nextDay);
+
+    // Mỗi đơn createOrder có total = 160000L -> 2 đơn hợp lệ = 320000L (không nhân đôi dù có 2
+    // dòng)
+    assertThat(revenue).isEqualTo(320000L);
+    assertThat(quantity).isEqualTo(9L); // 2 + 3 + 4
+  }
 }

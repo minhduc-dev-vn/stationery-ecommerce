@@ -7,6 +7,7 @@ import useSWR from "swr";
 import { adminFetcher } from "../../../api/httpClient";
 import useGetStatistic from "../../../hooks/admin/useGetStatistic";
 import { formatVnd } from "../../../utils/productUtils";
+import Loading from "../../Loading";
 import StaticCard from "../StaticCard";
 import BestsellerProduct from "./BestsellerProduct";
 
@@ -20,11 +21,17 @@ function Dashboard() {
     todayRevenue,
     todaySoldQuantity,
     totalSoldQuantity,
-    error,
-    mutate,
+    isLoading: isLoadingStats,
+    error: statsError,
+    mutate: mutateStats,
   } = useGetStatistic();
 
-  const { data: orderSummary } = useSWR<OrderStatusSummaryResponse>(
+  const {
+    data: orderSummary,
+    isLoading: isLoadingOrderSummary,
+    error: orderSummaryError,
+    mutate: mutateOrderSummary,
+  } = useSWR<OrderStatusSummaryResponse>(
     "/api/order?page=1&limit=1",
     adminFetcher,
     {
@@ -103,14 +110,18 @@ function Dashboard() {
         </p>
       </div>
 
-      {error ? (
+      {isLoadingStats ? (
+        <div className="bg-white border border-gray-200 rounded-md py-8">
+          <Loading height={12} size={32} color="#C62028" thickness={3} />
+        </div>
+      ) : statsError ? (
         <div className="bg-white border border-red-200 rounded-md p-6 text-center">
           <p className="text-sm text-red-600 mb-3">
             Không thể tải số liệu thống kê doanh thu.
           </p>
           <button
             type="button"
-            onClick={() => mutate()}
+            onClick={() => mutateStats()}
             className="px-4 py-1.5 text-sm font-semibold rounded bg-[#C62028] text-white hover:bg-[#a91b22] cursor-pointer"
           >
             Thử lại
@@ -132,23 +143,42 @@ function Dashboard() {
             Xem tất cả đơn hàng →
           </Link>
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {orderStatusCards.map((card) => (
-            <Link
-              key={card.label}
-              to={card.to}
-              className="flex items-center justify-between rounded-md border border-gray-200 px-3.5 py-3 hover:border-gray-300 hover:bg-gray-50 transition-colors"
+        {isLoadingOrderSummary ? (
+          <div className="py-6">
+            <Loading height={10} size={28} color="#C62028" thickness={3} />
+          </div>
+        ) : orderSummaryError || !totalByStatus ? (
+          <div className="border border-red-200 bg-red-50/40 rounded-md p-4 text-center">
+            <p className="text-sm text-red-600 mb-2.5">
+              Không thể tải thống kê trạng thái đơn hàng.
+            </p>
+            <button
+              type="button"
+              onClick={() => mutateOrderSummary()}
+              className="px-3.5 py-1.5 text-xs font-semibold rounded bg-[#C62028] text-white hover:bg-[#a91b22] cursor-pointer"
             >
-              <div>
-                <p className="text-xs text-gray-500">{card.label}</p>
-                <p className="text-lg font-bold text-gray-900 mt-0.5">
-                  {card.count.toLocaleString("vi-VN")}
-                </p>
-              </div>
-              {card.icon}
-            </Link>
-          ))}
-        </div>
+              Thử lại
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {orderStatusCards.map((card) => (
+              <Link
+                key={card.label}
+                to={card.to}
+                className="flex items-center justify-between rounded-md border border-gray-200 px-3.5 py-3 hover:border-gray-300 hover:bg-gray-50 transition-colors"
+              >
+                <div>
+                  <p className="text-xs text-gray-500">{card.label}</p>
+                  <p className="text-lg font-bold text-gray-900 mt-0.5">
+                    {card.count.toLocaleString("vi-VN")}
+                  </p>
+                </div>
+                {card.icon}
+              </Link>
+            ))}
+          </div>
+        )}
       </div>
 
       <BestsellerProduct />

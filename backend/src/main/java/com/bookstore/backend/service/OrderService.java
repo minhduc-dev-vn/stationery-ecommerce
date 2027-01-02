@@ -18,9 +18,9 @@ import com.bookstore.backend.repository.ProductRepository;
 import com.bookstore.backend.repository.UserRepository;
 import com.bookstore.backend.utils.ValidationUtils;
 import jakarta.persistence.EntityNotFoundException;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -59,6 +59,7 @@ public class OrderService {
   private final CartRepository cartRepository;
   private final PaymentRepository paymentRepository;
   private final MomoService momoService;
+  private Clock clock = Clock.system(VIETNAM_ZONE);
 
   @Autowired(required = false)
   private TransactionTemplate transactionTemplate;
@@ -76,6 +77,10 @@ public class OrderService {
     this.cartRepository = cartRepository;
     this.paymentRepository = paymentRepository;
     this.momoService = momoService;
+  }
+
+  void setClock(Clock clock) {
+    this.clock = clock;
   }
 
   private String generateOrderCode() {
@@ -154,10 +159,11 @@ public class OrderService {
 
     String keyword = (q != null && !q.trim().isEmpty()) ? q.trim() : null;
     LocalDateTime startDateTime = start != null ? start.atStartOfDay() : null;
-    LocalDateTime endDateTime = end != null ? end.atTime(LocalTime.MAX) : null;
+    LocalDateTime endExclusiveDateTime = end != null ? end.plusDays(1).atStartOfDay() : null;
 
     Page<Order> orderPage =
-        orderRepository.findAdminOrders(keyword, status, startDateTime, endDateTime, pageable);
+        orderRepository.findAdminOrders(
+            keyword, status, startDateTime, endExclusiveDateTime, pageable);
 
     return orderPage.map(this::convertToDTO);
   }
@@ -490,7 +496,7 @@ public class OrderService {
             .paymethod(paymethod)
             .status(status)
             .user(user)
-            .createdAt(LocalDateTime.now(VIETNAM_ZONE))
+            .createdAt(LocalDateTime.now(clock))
             .build();
 
     List<OrderDetail> details = new ArrayList<>();
@@ -595,12 +601,13 @@ public class OrderService {
     return total != null ? total : 0L;
   }
 
-  // Doanh thu của orders có status = 3 tạo trong ngày theo múi giờ Việt Nam (UTC+7)
+  // Doanh thu của orders có status = 3 tạo trong ngày theo múi giờ Việt Nam (UTC+7), dùng khoảng
+  // nửa mở [startOfDay, startOfNextDay) để tránh lỗi làm tròn DATETIME của MySQL
   public long getTodayRevenue() {
-    LocalDate todayVn = LocalDate.now(VIETNAM_ZONE);
+    LocalDate todayVn = LocalDate.now(clock);
     LocalDateTime startOfDay = todayVn.atStartOfDay();
-    LocalDateTime endOfDay = todayVn.atTime(LocalTime.MAX);
-    Long total = orderRepository.sumTotalByStatusAndCreatedAtBetween(3, startOfDay, endOfDay);
+    LocalDateTime startOfNextDay = todayVn.plusDays(1).atStartOfDay();
+    Long total = orderRepository.sumTotalByStatusAndCreatedAtRange(3, startOfDay, startOfNextDay);
     return total != null ? total : 0L;
   }
 
@@ -611,12 +618,13 @@ public class OrderService {
   }
 
   // Tổng số lượng sản phẩm đã bán của orders có status = 3 tạo trong ngày theo múi giờ Việt Nam
-  // (UTC+7)
+  // (UTC+7), dùng khoảng nửa mở [startOfDay, startOfNextDay)
   public long getTodaySoldQuantity() {
-    LocalDate todayVn = LocalDate.now(VIETNAM_ZONE);
+    LocalDate todayVn = LocalDate.now(clock);
     LocalDateTime startOfDay = todayVn.atStartOfDay();
-    LocalDateTime endOfDay = todayVn.atTime(LocalTime.MAX);
-    Long totalQty = orderRepository.sumQuantityByStatusAndCreatedAtBetween(3, startOfDay, endOfDay);
+    LocalDateTime startOfNextDay = todayVn.plusDays(1).atStartOfDay();
+    Long totalQty =
+        orderRepository.sumQuantityByStatusAndCreatedAtRange(3, startOfDay, startOfNextDay);
     return totalQty != null ? totalQty : 0L;
   }
 
@@ -624,7 +632,7 @@ public class OrderService {
   // Khóa từng đơn hàng trước khi xóa để không xung đột với IPN MoMo vừa thanh toán thành công.
   @Scheduled(fixedRate = 30 * 60 * 1000)
   public void cleanupUnpaidOrders() {
-    LocalDateTime cutoff = LocalDateTime.now(VIETNAM_ZONE).minusMinutes(90);
+    LocalDateTime cutoff = LocalDateTime.now(clock).minusMinutes(90);
     List<Order> expiredOrders = orderRepository.findByStatusAndCreatedAtBefore(-1, cutoff);
 
     for (Order candidate : expiredOrders) {

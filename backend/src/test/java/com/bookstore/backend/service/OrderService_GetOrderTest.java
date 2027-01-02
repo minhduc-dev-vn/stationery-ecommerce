@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.bookstore.backend.dto.OrderDTO;
@@ -17,6 +19,8 @@ import com.bookstore.backend.repository.PaymentRepository;
 import com.bookstore.backend.repository.ProductRepository;
 import com.bookstore.backend.repository.UserRepository;
 import jakarta.persistence.EntityNotFoundException;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -187,8 +191,14 @@ class OrderService_GetOrderTest {
 
   @Test
   void testGetTodayRevenue() {
-    when(orderRepository.sumTotalByStatusAndCreatedAtBetween(
-            eq(3), any(LocalDateTime.class), any(LocalDateTime.class)))
+    // 2027-01-01T17:30:00Z = 2027-01-02 00:30:00 +07:00 (đã sang ngày 02/01 tại Việt Nam dù UTC
+    // vẫn là ngày 01/01)
+    orderService.setClock(
+        Clock.fixed(Instant.parse("2027-01-01T17:30:00Z"), OrderService.VIETNAM_ZONE));
+    when(orderRepository.sumTotalByStatusAndCreatedAtRange(
+            eq(3),
+            eq(LocalDateTime.of(2027, 1, 2, 0, 0, 0)),
+            eq(LocalDateTime.of(2027, 1, 3, 0, 0, 0))))
         .thenReturn(98000L);
 
     assertEquals(98000L, orderService.getTodayRevenue());
@@ -196,14 +206,20 @@ class OrderService_GetOrderTest {
 
   @Test
   void testGetTodayRevenue_Null() {
-    when(orderRepository.sumTotalByStatusAndCreatedAtBetween(eq(3), any(), any())).thenReturn(null);
+    when(orderRepository.sumTotalByStatusAndCreatedAtRange(eq(3), any(), any())).thenReturn(null);
 
     assertEquals(0L, orderService.getTodayRevenue());
   }
 
   @Test
   void testGetTodaySoldQuantity() {
-    when(orderRepository.sumQuantityByStatusAndCreatedAtBetween(eq(3), any(), any()))
+    orderService.setClock(
+        Clock.fixed(Instant.parse("2027-01-02T16:59:59Z"), OrderService.VIETNAM_ZONE));
+    // 16:59:59Z = 23:59:59 +07:00 (vẫn thuộc ngày 02/01 tại Việt Nam)
+    when(orderRepository.sumQuantityByStatusAndCreatedAtRange(
+            eq(3),
+            eq(LocalDateTime.of(2027, 1, 2, 0, 0, 0)),
+            eq(LocalDateTime.of(2027, 1, 3, 0, 0, 0))))
         .thenReturn(10L);
 
     assertEquals(10L, orderService.getTodaySoldQuantity());
@@ -211,10 +227,44 @@ class OrderService_GetOrderTest {
 
   @Test
   void testGetTodaySoldQuantity_Null() {
-    when(orderRepository.sumQuantityByStatusAndCreatedAtBetween(eq(3), any(), any()))
+    when(orderRepository.sumQuantityByStatusAndCreatedAtRange(eq(3), any(), any()))
         .thenReturn(null);
 
     assertEquals(0L, orderService.getTodaySoldQuantity());
+  }
+
+  @Test
+  void testCleanupUnpaidOrders_RespectsExact90MinuteCutoffWithFixedClock() {
+    // 2027-01-02 10:00:00 +07:00 -> ngưỡng 90 phút là 08:30:00 +07:00
+    orderService.setClock(
+        Clock.fixed(Instant.parse("2027-01-02T03:00:00Z"), OrderService.VIETNAM_ZONE));
+    LocalDateTime expectedCutoff = LocalDateTime.of(2027, 1, 2, 8, 30, 0);
+
+    Order expiredOrder =
+        Order.builder()
+            .id("exp1")
+            .orderCode("EXP001")
+            .status(-1)
+            .createdAt(LocalDateTime.of(2027, 1, 2, 8, 29, 59))
+            .build();
+    Order paidMeanwhile =
+        Order.builder()
+            .id("exp2")
+            .orderCode("EXP002")
+            .status(0)
+            .createdAt(LocalDateTime.of(2027, 1, 2, 8, 0, 0))
+            .build();
+
+    when(orderRepository.findByStatusAndCreatedAtBefore(-1, expectedCutoff))
+        .thenReturn(List.of(expiredOrder, paidMeanwhile));
+    when(orderRepository.findByIdForUpdate("exp1")).thenReturn(Optional.of(expiredOrder));
+    when(orderRepository.findByIdForUpdate("exp2")).thenReturn(Optional.of(paidMeanwhile));
+    when(paymentRepository.existsByOrder_Id("exp1")).thenReturn(false);
+
+    orderService.cleanupUnpaidOrders();
+
+    verify(orderRepository).delete(expiredOrder);
+    verify(orderRepository, never()).delete(paidMeanwhile);
   }
 
   @Test

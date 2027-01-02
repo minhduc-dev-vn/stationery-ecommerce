@@ -55,7 +55,7 @@ public interface OrderRepository extends JpaRepository<Order, String> {
       SELECT o FROM Order o
       WHERE (:status IS NULL OR o.status = :status)
         AND (:start IS NULL OR o.createdAt >= :start)
-        AND (:end IS NULL OR o.createdAt <= :end)
+        AND (:end IS NULL OR o.createdAt < :end)
         AND (
           :q IS NULL OR :q = ''
           OR LOWER(o.orderCode) LIKE LOWER(CONCAT('%', :q, '%'))
@@ -92,12 +92,26 @@ public interface OrderRepository extends JpaRepository<Order, String> {
       @Param("start") LocalDateTime start,
       @Param("end") LocalDateTime end);
 
+  @Query(
+      "SELECT SUM(o.total) FROM Order o WHERE o.status = :status AND o.createdAt >= :start AND o.createdAt < :end")
+  Long sumTotalByStatusAndCreatedAtRange(
+      @Param("status") Integer status,
+      @Param("start") LocalDateTime start,
+      @Param("end") LocalDateTime end);
+
   @Query("SELECT SUM(od.quantity) FROM OrderDetail od WHERE od.order.status = :status")
   Long sumQuantityByStatus(@Param("status") Integer status);
 
   @Query(
       "SELECT SUM(od.quantity) FROM OrderDetail od WHERE od.order.status = :status AND od.order.createdAt BETWEEN :start AND :end")
   Long sumQuantityByStatusAndCreatedAtBetween(
+      @Param("status") Integer status,
+      @Param("start") LocalDateTime start,
+      @Param("end") LocalDateTime end);
+
+  @Query(
+      "SELECT SUM(od.quantity) FROM OrderDetail od WHERE od.order.status = :status AND od.order.createdAt >= :start AND od.order.createdAt < :end")
+  Long sumQuantityByStatusAndCreatedAtRange(
       @Param("status") Integer status,
       @Param("start") LocalDateTime start,
       @Param("end") LocalDateTime end);

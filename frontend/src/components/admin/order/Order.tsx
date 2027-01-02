@@ -15,7 +15,6 @@ import useUpdateStatusOrder from "../../../hooks/admin/useUpdateStatusOrder";
 import { formatVnd } from "../../../utils/productUtils";
 import Image from "../../Image";
 import Loading from "../../Loading";
-import FilterDropDownMenu from "../FilterDropDownMenu";
 import InputSearch from "../InputSearch";
 import Pagination from "../Pagination";
 import StaticCard from "../StaticCard";
@@ -49,20 +48,26 @@ function Order() {
   const { updateStatusOrder, isLoading: isLoadingUpdate } =
     useUpdateStatusOrder();
 
-  const [startDate, setStartDate] = useState(searchParams.get("start") || "");
-  const [endDate, setEndDate] = useState(searchParams.get("end") || "");
+  const urlStart = searchParams.get("start") ?? "";
+  const urlEnd = searchParams.get("end") ?? "";
+  const [startDate, setStartDate] = useState(urlStart);
+  const [endDate, setEndDate] = useState(urlEnd);
 
+  // Chỉ đồng bộ input ngày khi start/end trên URL thực sự đổi (ví dụ back/forward hoặc Xóa bộ lọc)
+  // để không làm mất khoảng ngày người dùng vừa nhập khi chọn dropdown trạng thái.
   useEffect(() => {
-    setStartDate(searchParams.get("start") || "");
-    setEndDate(searchParams.get("end") || "");
-  }, [searchParams]);
+    setStartDate(urlStart);
+    setEndDate(urlEnd);
+  }, [urlStart, urlEnd]);
 
   const currentStatusParam = searchParams.get("status") ?? "";
   const hasActiveFilter = Boolean(
     searchParams.get("q") ||
-      searchParams.get("status") ||
-      searchParams.get("start") ||
-      searchParams.get("end")
+      searchParams.get("status") !== null ||
+      urlStart ||
+      urlEnd ||
+      startDate ||
+      endDate
   );
 
   const handleUpdateStatus = async (id: string, status: number) => {
@@ -245,13 +250,7 @@ function Order() {
                 <th className="p-[1rem]">Thanh toán</th>
                 <th className="p-[1rem]">Tổng tiền</th>
                 <th className="p-[1rem]">Ngày tạo</th>
-                <th className="p-[1rem] relative">
-                  <FilterDropDownMenu
-                    title="Tình trạng"
-                    array={STATUS_OPTIONS}
-                    paramName="status"
-                  />
-                </th>
+                <th className="p-[1rem]">Tình trạng</th>
                 <th className="p-[1rem] text-center">Thao tác</th>
               </tr>
             </thead>

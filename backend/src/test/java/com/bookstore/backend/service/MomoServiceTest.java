@@ -324,6 +324,42 @@ class MomoServiceTest {
     verify(restTemplate, times(1)).postForObject(eq(REFUND_URL), any(), eq(Map.class));
   }
 
+  // Mã lỗi lạ / chưa nhận diện (không thuộc danh sách từ chối xác định) phải giữ trạng thái
+  // UNKNOWN_RECONCILIATION_REQUIRED và chặn lần gọi lại (chỉ gọi HTTP refund đúng 1 lần)
+  @Test
+  void refundPayment_unrecognizedResultCode_keepsUnknownGuardAndBlocksRetry() {
+    Map<String, Object> payload =
+        Map.of("orderId", "MOMO_UNKNOWN_CODE", "transId", "9102", "amount", 18000L);
+    when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
+        .thenReturn(Map.of("resultCode", 9999, "message", "Unrecognized gateway state"));
+
+    IllegalStateException firstEx =
+        assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    assertTrue(firstEx.getMessage().contains("chưa xác định"));
+
+    IllegalStateException secondEx =
+        assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    assertTrue(secondEx.getMessage().contains("chưa xác định được kết quả"));
+    verify(restTemplate, times(1)).postForObject(eq(REFUND_URL), any(), eq(Map.class));
+  }
+
+  // Mã từ chối xác định (ví dụ 1080 - MoMo chắc chắn chưa hoàn tiền) mới giải phóng guard
+  @Test
+  void refundPayment_definiteRejectionCode_releasesGuardForControlledRetry() throws Exception {
+    Map<String, Object> payload =
+        Map.of("orderId", "MOMO_DEFINITE_REJECT", "transId", "9103", "amount", 18000L);
+    when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
+        .thenReturn(Map.of("resultCode", 1080, "message", "Refund rejected"))
+        .thenReturn(Map.of("resultCode", 0, "message", "Success"));
+
+    IllegalStateException firstEx =
+        assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    assertTrue(firstEx.getMessage().contains("bị từ chối"));
+
+    momoService.refundPayment(payload);
+    verify(restTemplate, times(2)).postForObject(eq(REFUND_URL), any(), eq(Map.class));
+  }
+
   // Không xóa đơn hàng khi hết tồn kho; giữ Order(status=4) + Payment(status=1) để đối soát;
   // chỉ lưu Payment(status=0) khi MoMo xác nhận resultCode=0.
   @Test

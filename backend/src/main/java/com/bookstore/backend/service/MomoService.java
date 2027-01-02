@@ -38,8 +38,11 @@ public class MomoService {
 
   private static final int CONNECT_TIMEOUT_MS = 5000;
   private static final int READ_TIMEOUT_MS = 10000;
-  private static final Set<String> AMBIGUOUS_MOMO_RESULT_CODES =
-      Set.of("1000", "7000", "7002", "9000");
+  // Chỉ giải phóng refund guard khi MoMo trả về mã từ chối xác định chắc chắn giao dịch hoàn tiền
+  // không được thực hiện (lỗi tham số/chữ ký/trùng mã/không đủ điều kiện hoàn). Mọi mã lạ hoặc chưa
+  // xác định đều giữ trạng thái UNKNOWN_RECONCILIATION_REQUIRED để tránh gửi lại gây hoàn trùng.
+  private static final Set<String> DEFINITE_MOMO_REJECTION_CODES =
+      Set.of("11", "13", "20", "21", "22", "40", "41", "42", "43", "1080", "1081", "1088");
 
   private enum RefundGuardState {
     IN_FLIGHT,
@@ -583,22 +586,26 @@ public class MomoService {
       return;
     }
 
-    if (AMBIGUOUS_MOMO_RESULT_CODES.contains(normalizedCode)) {
-      refundAttempts.put(
-          originalOrderId,
-          new RefundAttemptRecord(
-              RefundGuardState.UNKNOWN_RECONCILIATION_REQUIRED, refundOrderId, requestId));
+    if (DEFINITE_MOMO_REJECTION_CODES.contains(normalizedCode)) {
+      // MoMo từ chối rõ ràng bằng mã lỗi xác định -> giao dịch không được thực hiện, giải phóng
+      // guard IN_FLIGHT
+      refundAttempts.remove(originalOrderId, attempt);
       throw new IllegalStateException(
-          "Giao dịch hoàn tiền MoMo đang ở trạng thái chưa xác định (resultCode="
-              + normalizedCode
-              + ", mã hoàn tiền: "
-              + refundOrderId
-              + "); không tự gửi yêu cầu mới, cần đối soát trạng thái trên MoMo");
+          "Hoàn tiền MoMo bị từ chối (resultCode=" + normalizedCode + ")");
     }
 
-    // MoMo từ chối rõ ràng bằng mã lỗi xác định -> giải phóng trạng thái IN_FLIGHT
-    refundAttempts.remove(originalOrderId, attempt);
-    throw new IllegalStateException("Hoàn tiền MoMo thất bại (resultCode=" + normalizedCode + ")");
+    // Mọi mã lạ / chưa nhận diện / đang xử lý -> giữ UNKNOWN_RECONCILIATION_REQUIRED để ngăn tự
+    // gửi yêu cầu hoàn tiền mới với requestId/orderId khác
+    refundAttempts.put(
+        originalOrderId,
+        new RefundAttemptRecord(
+            RefundGuardState.UNKNOWN_RECONCILIATION_REQUIRED, refundOrderId, requestId));
+    throw new IllegalStateException(
+        "Giao dịch hoàn tiền MoMo trả về mã kết quả chưa xác định (resultCode="
+            + normalizedCode
+            + ", mã hoàn tiền: "
+            + refundOrderId
+            + "); không tự gửi yêu cầu mới, cần đối soát trạng thái trên MoMo");
   }
 
   private String HmacSHA256(String data, String key) throws Exception {
