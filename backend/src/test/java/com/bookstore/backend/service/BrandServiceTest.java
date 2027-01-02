@@ -175,4 +175,37 @@ class BrandServiceTest {
 
     assertThrows(IllegalStateException.class, () -> brandService.deleteBrand("br1"));
   }
+
+  @Test
+  void testCreateBrand_WhitespaceOnly_Throws() {
+    Brand blank = Brand.builder().name("   ").build();
+    assertThrows(IllegalArgumentException.class, () -> brandService.createBrand(blank));
+  }
+
+  @Test
+  void testCreateBrand_NameExceeds50Chars_Throws() {
+    Brand tooLong = Brand.builder().name("B".repeat(51)).build();
+    assertThrows(IllegalArgumentException.class, () -> brandService.createBrand(tooLong));
+  }
+
+  @Test
+  void testCreateBrand_SymbolOnlyProducesEmptySlug_Throws() {
+    Brand symbols = Brand.builder().name("@@@ ###").build();
+    assertThrows(IllegalArgumentException.class, () -> brandService.createBrand(symbols));
+  }
+
+  @Test
+  void testCreateBrand_NormalizesSpacesAndDetectsDuplicateSlug() {
+    Brand dup = Brand.builder().name("  nét   MỰC ").build();
+    when(brandRepository.findByName("nét MỰC")).thenReturn(Optional.empty());
+    when(brandRepository.findBySlug("net-muc")).thenReturn(Optional.of(brand));
+
+    assertThrows(IllegalArgumentException.class, () -> brandService.createBrand(dup));
+  }
+
+  @Test
+  void testUpdateBrand_NameExceeds50Chars_Throws() {
+    Brand tooLong = Brand.builder().name("T".repeat(51)).build();
+    assertThrows(IllegalArgumentException.class, () -> brandService.updateBrand("br1", tooLong));
+  }
 }

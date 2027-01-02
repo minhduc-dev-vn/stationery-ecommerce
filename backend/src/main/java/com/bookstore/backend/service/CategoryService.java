@@ -18,6 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class CategoryService {
 
+  private static final int MAX_NAME_LENGTH = 50;
+  private static final int MAX_SLUG_LENGTH = 50;
+  private static final int MAX_LIMIT = 100;
+
   private final CategoryRepository categoryRepository;
   private final ProductRepository productRepository;
 
@@ -27,12 +31,56 @@ public class CategoryService {
     this.productRepository = productRepository;
   }
 
+  private Pageable buildPageable(int page, int limit) {
+    int safePage = Math.max(1, page);
+    int safeLimit = Math.max(1, Math.min(limit, MAX_LIMIT));
+    return PageRequest.of(safePage - 1, safeLimit, Sort.by("createdAt").descending());
+  }
+
+  private void validateStatus(Integer status) {
+    if (status == null || (status != 0 && status != 1)) {
+      throw new IllegalArgumentException("Trạng thái danh mục không hợp lệ");
+    }
+  }
+
+  private String normalizeAndValidateName(String rawName) {
+    if (rawName == null) {
+      throw new IllegalArgumentException("Tên danh mục không được để trống");
+    }
+    String normalized = rawName.trim().replaceAll("\\s+", " ");
+    if (normalized.isEmpty()) {
+      throw new IllegalArgumentException("Tên danh mục không được để trống");
+    }
+    if (normalized.length() > MAX_NAME_LENGTH) {
+      throw new IllegalArgumentException(
+          "Tên danh mục không được vượt quá " + MAX_NAME_LENGTH + " ký tự");
+    }
+    return normalized;
+  }
+
+  private String generateAndValidateSlug(String normalizedName) {
+    String slug = SlugUtil.toSlug(normalizedName);
+    if (slug == null || slug.isBlank()) {
+      throw new IllegalArgumentException("Tên danh mục phải chứa ít nhất một chữ cái hoặc chữ số");
+    }
+    if (slug.length() > MAX_SLUG_LENGTH) {
+      throw new IllegalArgumentException(
+          "Tên danh mục tạo đường dẫn vượt quá " + MAX_SLUG_LENGTH + " ký tự");
+    }
+    return slug;
+  }
+
   public Page<Category> getAllCategories(int page, int limit, String q, Integer status) {
-    Pageable pageable = PageRequest.of(page - 1, limit, Sort.by("createdAt").descending());
-    if (q != null && !q.isBlank() && status != null) {
-      return categoryRepository.findByNameContainingIgnoreCaseAndStatus(q.trim(), status, pageable);
-    } else if (q != null && !q.isBlank()) {
-      return categoryRepository.findByNameContainingIgnoreCase(q.trim(), pageable);
+    if (status != null) {
+      validateStatus(status);
+    }
+    Pageable pageable = buildPageable(page, limit);
+    String normalizedQuery = q != null ? q.trim() : null;
+    if (normalizedQuery != null && !normalizedQuery.isEmpty() && status != null) {
+      return categoryRepository.findByNameContainingIgnoreCaseAndStatus(
+          normalizedQuery, status, pageable);
+    } else if (normalizedQuery != null && !normalizedQuery.isEmpty()) {
+      return categoryRepository.findByNameContainingIgnoreCase(normalizedQuery, pageable);
     } else if (status != null) {
       return categoryRepository.findByStatus(status, pageable);
     }
@@ -52,13 +100,14 @@ public class CategoryService {
     return categoryRepository.findById(id);
   }
 
+  @Transactional
   public Category createCategory(Category category) {
-    if (category == null || category.getName() == null || category.getName().isBlank()) {
+    if (category == null) {
       throw new IllegalArgumentException("Tên danh mục không được để trống");
     }
 
-    String normalizedName = category.getName().trim();
-    String slug = SlugUtil.toSlug(normalizedName);
+    String normalizedName = normalizeAndValidateName(category.getName());
+    String slug = generateAndValidateSlug(normalizedName);
 
     if (categoryRepository.findByName(normalizedName).isPresent()
         || categoryRepository.findBySlug(slug).isPresent()) {
@@ -66,9 +115,7 @@ public class CategoryService {
     }
 
     Integer status = category.getStatus() != null ? category.getStatus() : 1;
-    if (status != 0 && status != 1) {
-      throw new IllegalArgumentException("Trạng thái danh mục không hợp lệ");
-    }
+    validateStatus(status);
 
     category.setName(normalizedName);
     category.setSlug(slug);
@@ -78,17 +125,14 @@ public class CategoryService {
 
   @Transactional
   public Category updateCategory(String id, Category category) {
-    if (category == null || category.getName() == null || category.getName().isBlank()) {
+    if (category == null) {
       throw new IllegalArgumentException("Tên danh mục không được để trống");
     }
 
+    String normalizedName = normalizeAndValidateName(category.getName());
     Integer status = category.getStatus();
-    if (status == null || (status != 0 && status != 1)) {
-      throw new IllegalArgumentException("Trạng thái danh mục không hợp lệ");
-    }
-
-    String normalizedName = category.getName().trim();
-    String slug = SlugUtil.toSlug(normalizedName);
+    validateStatus(status);
+    String slug = generateAndValidateSlug(normalizedName);
 
     return categoryRepository
         .findById(id)
@@ -114,7 +158,8 @@ public class CategoryService {
               existingCategory.setSlug(slug);
               existingCategory.setStatus(status);
 
-              // Nếu danh mục bị ẩn, ẩn tất cả sản phẩm thuộc danh mục
+              // Quy tắc T02/T03.5: khi ẩn danh mục thì ẩn các sản phẩm đang bán thuộc danh mục;
+              // khi hiện lại danh mục không tự động bật lại các sản phẩm đã ẩn trước đó.
               if (existingCategory.getStatus() == 0) {
                 List<Product> products =
                     productRepository.findByCategoryAndStatus(existingCategory, 1);
@@ -129,9 +174,7 @@ public class CategoryService {
 
   @Transactional
   public Category updateCategoryStatus(String id, Integer status) {
-    if (status == null || (status != 0 && status != 1)) {
-      throw new IllegalArgumentException("Trạng thái danh mục không hợp lệ");
-    }
+    validateStatus(status);
 
     return categoryRepository
         .findById(id)
@@ -139,7 +182,8 @@ public class CategoryService {
             category -> {
               category.setStatus(status);
 
-              // Nếu danh mục bị ẩn, ẩn tất cả sản phẩm thuộc danh mục
+              // Quy tắc T02/T03.5: khi ẩn danh mục thì ẩn các sản phẩm đang bán thuộc danh mục;
+              // khi hiện lại danh mục không tự động bật lại các sản phẩm đã ẩn trước đó.
               if (status == 0) {
                 List<Product> products = productRepository.findByCategoryAndStatus(category, 1);
                 products.forEach(product -> product.setStatus(0));
@@ -151,6 +195,7 @@ public class CategoryService {
         .orElseThrow(() -> new EntityNotFoundException("Danh mục không tìm thấy"));
   }
 
+  @Transactional
   public void deleteCategory(String id) {
     Category category =
         categoryRepository

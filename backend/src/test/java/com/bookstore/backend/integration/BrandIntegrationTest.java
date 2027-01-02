@@ -1,7 +1,9 @@
 package com.bookstore.backend.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -192,5 +194,93 @@ class BrandIntegrationTest {
     mockMvc
         .perform(delete("/api/brand/{id}", brand1.getId()).with(csrf()))
         .andExpect(status().isConflict());
+  }
+
+  @Test
+  void createBrand_validationEdgeCases_shouldReturn400() throws Exception {
+    // Chỉ khoảng trắng
+    mockMvc
+        .perform(
+            post("/api/brand")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Brand.builder().name("    ").build())))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Tên thương hiệu không được để trống"));
+
+    // Quá 50 ký tự
+    mockMvc
+        .perform(
+            post("/api/brand")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Brand.builder().name("B".repeat(51)).build())))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Tên thương hiệu không được vượt quá 50 ký tự"));
+
+    // Chỉ ký tự đặc biệt tạo slug rỗng
+    mockMvc
+        .perform(
+            post("/api/brand")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Brand.builder().name("@@@").build())))
+        .andExpect(status().isBadRequest());
+
+    // Trùng tên sau khi chuẩn hóa khoảng trắng và hoa/thường
+    mockMvc
+        .perform(
+            post("/api/brand")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Brand.builder().name("  nét    MỰC ").build())))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Tên thương hiệu đã tồn tại"));
+  }
+
+  @Test
+  void brandEndpoints_shouldEnforceT04RoleMatrix() throws Exception {
+    String payload = mapper.writeValueAsString(Brand.builder().name("Thiên Long").build());
+
+    // SALES_STAFF & WAREHOUSE_STAFF: xem được /api/brand, nhưng bị chặn 403 khi ghi
+    for (String role : new String[] {"SALES_STAFF", "WAREHOUSE_STAFF"}) {
+      mockMvc.perform(get("/api/brand").with(user("staff").roles(role))).andExpect(status().isOk());
+      mockMvc
+          .perform(
+              post("/api/brand")
+                  .with(user("staff").roles(role))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(payload))
+          .andExpect(status().isForbidden());
+      mockMvc
+          .perform(
+              put("/api/brand/" + brand1.getId())
+                  .with(user("staff").roles(role))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(payload))
+          .andExpect(status().isForbidden());
+      mockMvc
+          .perform(delete("/api/brand/" + brand1.getId()).with(user("staff").roles(role)))
+          .andExpect(status().isForbidden());
+    }
+
+    // CUSTOMER: xem được công khai /all, nhưng bị chặn 403 ở API quản trị
+    mockMvc
+        .perform(get("/api/brand/all").with(user("cus").roles("CUSTOMER")))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(get("/api/brand").with(user("cus").roles("CUSTOMER")))
+        .andExpect(status().isForbidden());
+    mockMvc
+        .perform(
+            post("/api/brand")
+                .with(user("cus").roles("CUSTOMER"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload))
+        .andExpect(status().isForbidden());
+
+    // Khách chưa đăng nhập: chỉ xem được /all; API quản trị trả 401
+    mockMvc.perform(get("/api/brand/all").with(anonymous())).andExpect(status().isOk());
+    mockMvc.perform(get("/api/brand").with(anonymous())).andExpect(status().isUnauthorized());
   }
 }

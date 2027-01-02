@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -205,5 +206,52 @@ class CategoryServiceTest {
     when(productRepository.existsByCategory(category)).thenReturn(true);
 
     assertThrows(IllegalStateException.class, () -> categoryService.deleteCategory("c1"));
+  }
+
+  @Test
+  void testCreateCategory_WhitespaceOnly_Throws() {
+    Category blank = Category.builder().name("    ").status(1).build();
+    assertThrows(IllegalArgumentException.class, () -> categoryService.createCategory(blank));
+  }
+
+  @Test
+  void testCreateCategory_NameExceeds50Chars_Throws() {
+    Category tooLong = Category.builder().name("A".repeat(51)).status(1).build();
+    assertThrows(IllegalArgumentException.class, () -> categoryService.createCategory(tooLong));
+  }
+
+  @Test
+  void testCreateCategory_SymbolOnlyProducesEmptySlug_Throws() {
+    Category symbols = Category.builder().name("!!! --- ???").status(1).build();
+    assertThrows(IllegalArgumentException.class, () -> categoryService.createCategory(symbols));
+  }
+
+  @Test
+  void testCreateCategory_NormalizesMultipleSpacesAndDetectsDuplicateSlug() {
+    Category normalizedDup = Category.builder().name("  bút    VIẾT  ").status(1).build();
+    when(categoryRepository.findByName("bút VIẾT")).thenReturn(Optional.empty());
+    when(categoryRepository.findBySlug("but-viet")).thenReturn(Optional.of(category));
+
+    assertThrows(
+        IllegalArgumentException.class, () -> categoryService.createCategory(normalizedDup));
+  }
+
+  @Test
+  void testUpdateCategoryStatus_ShowCategory_DoesNotModifyProducts() {
+    category.setStatus(0);
+    when(categoryRepository.findById("c1")).thenReturn(Optional.of(category));
+    when(categoryRepository.save(any())).thenReturn(category);
+
+    Category result = categoryService.updateCategoryStatus("c1", 1);
+
+    assertEquals(1, result.getStatus());
+    verify(productRepository, never()).findByCategoryAndStatus(any(), any());
+    verify(productRepository, never()).saveAll(any());
+  }
+
+  @Test
+  void testGetAllCategories_InvalidStatusFilter_Throws() {
+    assertThrows(
+        IllegalArgumentException.class, () -> categoryService.getAllCategories(1, 10, null, 2));
   }
 }

@@ -1,7 +1,9 @@
 package com.bookstore.backend.integration;
 
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -258,5 +260,175 @@ class CategoryIntegrationTest {
   @Test
   void deleteCategory_notFound() throws Exception {
     mockMvc.perform(delete("/api/category/xxx").with(csrf())).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void createCategory_validationEdgeCases_shouldReturn400() throws Exception {
+    // Chỉ khoảng trắng
+    mockMvc
+        .perform(
+            post("/api/category")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    mapper.writeValueAsString(Category.builder().name("   ").status(1).build())))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Tên danh mục không được để trống"));
+
+    // Quá 50 ký tự
+    mockMvc
+        .perform(
+            post("/api/category")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    mapper.writeValueAsString(
+                        Category.builder().name("A".repeat(51)).status(1).build())))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Tên danh mục không được vượt quá 50 ký tự"));
+
+    // Chỉ ký tự đặc biệt tạo slug rỗng
+    mockMvc
+        .perform(
+            post("/api/category")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    mapper.writeValueAsString(Category.builder().name("!!!").status(1).build())))
+        .andExpect(status().isBadRequest());
+
+    // Trùng tên sau khi chuẩn hóa khoảng trắng và chữ hoa/thường
+    mockMvc
+        .perform(
+            post("/api/category")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    mapper.writeValueAsString(
+                        Category.builder().name("  bút    VIẾT  ").status(1).build())))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Tên danh mục đã tồn tại"));
+  }
+
+  @Test
+  void updateCategoryStatus_hideThenShow_shouldNotUnhidePreviouslyHiddenProducts()
+      throws Exception {
+    Brand brand = brandRepository.save(Brand.builder().name("Nét Mực").slug("net-muc").build());
+
+    Product activeProduct =
+        productRepository.save(
+            Product.builder()
+                .name("Bút bi xanh")
+                .slug("but-bi-xanh")
+                .saleUnit("cây")
+                .specification("1 cây")
+                .price(6000L)
+                .discount(0L)
+                .description("desc")
+                .status(1)
+                .stock(50)
+                .category(cat1)
+                .brand(brand)
+                .build());
+
+    Product previouslyHiddenProduct =
+        productRepository.save(
+            Product.builder()
+                .name("Bút máy ngừng bán")
+                .slug("but-may-ngung-ban")
+                .saleUnit("cây")
+                .specification("1 cây")
+                .price(45000L)
+                .discount(0L)
+                .description("desc")
+                .status(0)
+                .stock(5)
+                .category(cat1)
+                .brand(brand)
+                .build());
+
+    // Ẩn danh mục -> sản phẩm đang bán cũng bị ẩn theo
+    mockMvc
+        .perform(
+            patch("/api/category/status/" + cat1.getId())
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("status", 0))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value(0));
+
+    assert productRepository.findById(activeProduct.getId()).orElseThrow().getStatus() == 0;
+    assert productRepository.findById(previouslyHiddenProduct.getId()).orElseThrow().getStatus()
+        == 0;
+
+    // Hiện lại danh mục -> KHÔNG tự động bật lại các sản phẩm đang ẩn
+    mockMvc
+        .perform(
+            patch("/api/category/status/" + cat1.getId())
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("status", 1))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value(1));
+
+    assert productRepository.findById(activeProduct.getId()).orElseThrow().getStatus() == 0;
+    assert productRepository.findById(previouslyHiddenProduct.getId()).orElseThrow().getStatus()
+        == 0;
+  }
+
+  @Test
+  void categoryEndpoints_shouldEnforceT04RoleMatrix() throws Exception {
+    String payload =
+        mapper.writeValueAsString(Category.builder().name("Kẹp tài liệu").status(1).build());
+
+    // SALES_STAFF & WAREHOUSE_STAFF: xem được danh sách quản trị, nhưng bị chặn 403 khi ghi
+    for (String role : new String[] {"SALES_STAFF", "WAREHOUSE_STAFF"}) {
+      mockMvc
+          .perform(get("/api/category").with(user("staff").roles(role)))
+          .andExpect(status().isOk());
+      mockMvc
+          .perform(
+              post("/api/category")
+                  .with(user("staff").roles(role))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(payload))
+          .andExpect(status().isForbidden());
+      mockMvc
+          .perform(
+              put("/api/category/" + cat1.getId())
+                  .with(user("staff").roles(role))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(payload))
+          .andExpect(status().isForbidden());
+      mockMvc
+          .perform(
+              patch("/api/category/status/" + cat1.getId())
+                  .with(user("staff").roles(role))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(mapper.writeValueAsString(Map.of("status", 0))))
+          .andExpect(status().isForbidden());
+      mockMvc
+          .perform(delete("/api/category/" + cat2.getId()).with(user("staff").roles(role)))
+          .andExpect(status().isForbidden());
+    }
+
+    // CUSTOMER: xem được công khai /active, nhưng bị chặn 403 ở API quản trị
+    mockMvc
+        .perform(get("/api/category/active").with(user("cus").roles("CUSTOMER")))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(get("/api/category").with(user("cus").roles("CUSTOMER")))
+        .andExpect(status().isForbidden());
+    mockMvc
+        .perform(
+            post("/api/category")
+                .with(user("cus").roles("CUSTOMER"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload))
+        .andExpect(status().isForbidden());
+
+    // Khách chưa đăng nhập: chỉ xem được /active; API quản trị trả 401
+    mockMvc.perform(get("/api/category/active").with(anonymous())).andExpect(status().isOk());
+    mockMvc.perform(get("/api/category").with(anonymous())).andExpect(status().isUnauthorized());
   }
 }

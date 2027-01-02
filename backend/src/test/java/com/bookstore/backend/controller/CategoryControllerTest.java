@@ -202,4 +202,17 @@ class CategoryControllerTest {
         .perform(delete("/api/category/{id}", "c1").with(csrf()))
         .andExpect(status().isNoContent());
   }
+
+  @Test
+  @WithMockUser
+  void updateCategoryStatus_missingStatus_shouldReturn400() throws Exception {
+    mockMvc
+        .perform(
+            patch("/api/category/status/{id}", "c1")
+                .with(csrf())
+                .contentType("application/json")
+                .content("{}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Trạng thái danh mục không được để trống"));
+  }
 }

@@ -70,10 +70,10 @@ public class CategoryController {
 
   @PatchMapping("/status/{id}")
   public ResponseEntity<?> updateCategoryStatus(
-      @PathVariable String id, @RequestBody Map<String, Integer> body) {
-    Integer status = body.get("status");
+      @PathVariable String id, @RequestBody(required = false) Map<String, Integer> body) {
+    Integer status = body != null ? body.get("status") : null;
     if (status == null) {
-      throw new IllegalArgumentException("Status is required");
+      throw new IllegalArgumentException("Trạng thái danh mục không được để trống");
     }
 
     Category updated = categoryService.updateCategoryStatus(id, status);
