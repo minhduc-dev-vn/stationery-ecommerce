@@ -1,22 +1,24 @@
-import axios from "axios";
 import { useState } from "react";
+import { useSWRConfig } from "swr";
+import { clientApi } from "../../api/httpClient";
 
 export function useChangeQuantityItemCart() {
+  const { mutate } = useSWRConfig();
   const [isLoading, setIsLoading] = useState(false);
 
   const changeQuantity = async (id: string, quantity: number) => {
-    if (!id || !quantity) {
+    if (!id || quantity <= 0) {
       return;
     }
     setIsLoading(true);
     try {
-      const url = `${
-        import.meta.env.VITE_BACKEND_URL
-      }/api/cart/item/${id}?quantity=${quantity}`;
-      await axios.put(url);
-    } catch (err: any) {
-      console.error("Lỗi:", err);
-      throw err;
+      await clientApi.put(`/api/cart/item/${id}`, null, {
+        params: { quantity },
+      });
+      await mutate(
+        (key) =>
+          Array.isArray(key) && key.some((part) => part === "/api/cart/me")
+      );
     } finally {
       setIsLoading(false);
     }

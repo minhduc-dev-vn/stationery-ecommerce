@@ -1,24 +1,20 @@
-import axios from "axios";
 import { useState } from "react";
 import toast from "react-hot-toast";
+import { clientApi } from "../../api/httpClient";
 import type { Address } from "../../types/type";
 
 export default function useAddAddress() {
   const [isLoading, setIsLoading] = useState(false);
-  const addAddress = async (data: Address) => {
+  const addAddress = async (data: Address & { userId?: string }) => {
     if (!data) {
       return;
     }
-    const loadingToast = toast.loading("Đang thêm...");
+    const loadingToast = toast.loading("Đang thêm địa chỉ...");
     setIsLoading(true);
     try {
-      const url = `${import.meta.env.VITE_BACKEND_URL}/api/address`;
-      await axios.post(url, data);
+      await clientApi.post("/api/address", data);
       toast.dismiss(loadingToast);
-      toast.success("Thêm thành công");
-    } catch (err) {
-      console.error("Lỗi:", err);
-      throw err;
+      toast.success("Thêm địa chỉ thành công");
     } finally {
       toast.dismiss(loadingToast);
       setIsLoading(false);

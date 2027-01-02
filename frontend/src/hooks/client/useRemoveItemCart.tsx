@@ -1,7 +1,9 @@
-import axios from "axios";
 import { useState } from "react";
+import { useSWRConfig } from "swr";
+import { clientApi } from "../../api/httpClient";
 
 export function useRemoveItemCart() {
+  const { mutate } = useSWRConfig();
   const [isLoading, setIsLoading] = useState(false);
 
   const removeItem = async (id: string) => {
@@ -10,11 +12,11 @@ export function useRemoveItemCart() {
     }
     setIsLoading(true);
     try {
-      const url = `${import.meta.env.VITE_BACKEND_URL}/api/cart/item/${id}`;
-      await axios.delete(url);
-    } catch (err: any) {
-      console.error("Lỗi:", err);
-      throw err;
+      await clientApi.delete(`/api/cart/item/${id}`);
+      await mutate(
+        (key) =>
+          Array.isArray(key) && key.some((part) => part === "/api/cart/me")
+      );
     } finally {
       setIsLoading(false);
     }

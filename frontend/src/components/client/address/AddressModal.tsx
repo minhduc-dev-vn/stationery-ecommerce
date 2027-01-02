@@ -2,6 +2,7 @@ import { HiMiniXMark } from "react-icons/hi2";
 import Overplay from "../Overplay";
 import { memo, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
+import { getApiErrorMessage } from "../../../api/httpClient";
 import useGetAddress from "../../../hooks/client/useGetAddress";
 import useGetProvinces from "../../../hooks/useGetProvincesVN";
 import useAddAddress from "../../../hooks/client/useAddAddress";
@@ -16,6 +17,7 @@ type Props = {
   addressesLength: number;
   userId: string;
 };
+
 function AddressModal({
   isOpen,
   onToggleModal,
@@ -38,30 +40,35 @@ function AddressModal({
     ward: "",
   });
 
+  const hasProvinces = Array.isArray(provinces) && provinces.length > 0;
+
   const selectedProvince = useMemo(
     () => provinces?.find((p) => p.province === data.city),
     [provinces, data.city]
   );
 
   useEffect(() => {
-    if (address && !isLoading) {
+    if (!addressId) {
       setData({
-        fullname: address?.fullname || "",
-        phone: address?.phone || "",
-        speaddress: address?.speaddress || "",
-        city: address?.city || "",
-        ward: address?.ward || "",
+        fullname: "",
+        phone: "",
+        speaddress: "",
+        city: "",
+        ward: "",
+      });
+    } else if (address && !isLoading) {
+      setData({
+        fullname: address.fullname || "",
+        phone: address.phone || "",
+        speaddress: address.speaddress || "",
+        city: address.city || "",
+        ward: address.ward || "",
       });
     }
-  }, [address, isLoading]);
+  }, [address, isLoading, addressId]);
 
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-
+    document.body.style.overflow = isOpen ? "hidden" : "";
     return () => {
       document.body.style.overflow = "";
     };
@@ -76,16 +83,20 @@ function AddressModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoadingAddAddress || isLoadingUpdateAddress) return;
 
-    if (!validatePhone(data.phone)) {
-      toast.error("Số điện thoại không hợp lệ");
-      mutate();
+    if (!data.fullname.trim() || !data.speaddress.trim() || !data.city.trim() || !data.ward.trim()) {
+      toast.error("Vui lòng nhập đầy đủ thông tin địa chỉ");
       return;
     }
 
-    if (addressesLength === 5 && !addressId) {
+    if (!validatePhone(data.phone.trim())) {
+      toast.error("Số điện thoại không hợp lệ");
+      return;
+    }
+
+    if (addressesLength >= 5 && !addressId) {
       toast.error("Bạn chỉ có thể lưu tối đa 5 địa chỉ cho tài khoản");
-      mutate();
       return;
     }
 
@@ -94,32 +105,22 @@ function AddressModal({
         fullname: data.fullname.trim(),
         phone: data.phone.trim(),
         speaddress: data.speaddress.trim(),
-        city: data.city,
-        ward: data.ward,
-        userId: userId,
+        city: data.city.trim(),
+        ward: data.ward.trim(),
+        userId,
       };
 
-      if (userId) {
-        if (addressId) {
-          await updateAddress(payload);
-        } else {
-          await addAddress(payload);
-
-          setData({
-            fullname: "",
-            phone: "",
-            speaddress: "",
-            city: "",
-            ward: "",
-          });
-        }
+      if (addressId) {
+        await updateAddress(payload);
+      } else {
+        await addAddress(payload);
       }
 
       mutateAddresses();
-      mutate();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message);
-      mutate();
+      if (addressId) mutate();
+      onToggleModal();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Không thể lưu địa chỉ."));
     }
   };
 
@@ -129,137 +130,163 @@ function AddressModal({
         <div className="relative w-full max-w-lg max-h-full">
           <div className="relative sm:p-[25px_20px] p-[25px_15px] bg-white z-20 space-y-[15px] rounded-lg">
             <div className="flex items-center justify-between">
-              <h4 className="uppercase">Địa chỉ của bạn</h4>
+              <h4 className="uppercase font-bold text-gray-800">
+                {addressId ? "Chỉnh sửa địa chỉ" : "Thêm địa chỉ giao hàng"}
+              </h4>
 
               <button
                 type="button"
-                className="bg-transparent ms-auto"
+                className="bg-transparent ms-auto cursor-pointer"
                 onClick={onToggleModal}
               >
-                <HiMiniXMark size={30} />
+                <HiMiniXMark size={28} />
               </button>
             </div>
 
-            <hr className=" border-gray-300" />
+            <hr className="border-gray-200" />
 
-            <form onSubmit={handleSubmit} className="space-y-[30px]">
-              <div className="grid gap-[15px] grid-cols-2">
+            <form onSubmit={handleSubmit} className="space-y-[22px]">
+              <div className="grid gap-[14px] grid-cols-2">
                 <div className="col-span-2 w-full space-y-[5px]">
-                  <label
-                    htmlFor="fullname"
-                    className="block text-[0.9rem] font-medium"
-                  >
-                    Họ tên
+                  <label htmlFor="fullname" className="block text-[0.9rem] font-medium">
+                    Họ tên người nhận
                   </label>
                   <input
+                    id="fullname"
                     type="text"
                     name="fullname"
                     required
                     onChange={handleChange}
                     value={data.fullname}
-                    className="bg-gray-50 border border-gray-300   text-[0.9rem] rounded-sm block w-full p-2 outline-0"
-                    placeholder="Họ tên"
+                    className="bg-gray-50 border border-gray-300 text-[0.9rem] rounded-sm block w-full p-2 outline-0"
+                    placeholder="Nguyễn Văn A"
                   />
                 </div>
 
                 <div className="col-span-2 w-full space-y-[5px]">
-                  <label
-                    htmlFor="phone"
-                    className="block text-[0.9rem] font-medium"
-                  >
+                  <label htmlFor="phone" className="block text-[0.9rem] font-medium">
                     Số điện thoại
                   </label>
                   <input
-                    type="number"
+                    id="phone"
+                    type="tel"
                     inputMode="numeric"
                     required
                     name="phone"
                     onChange={handleChange}
                     value={data.phone}
-                    className="bg-gray-50 border border-gray-300   text-[0.9rem] rounded-sm block w-full p-2 outline-0"
-                    placeholder="Số điện thoại"
+                    className="bg-gray-50 border border-gray-300 text-[0.9rem] rounded-sm block w-full p-2 outline-0"
+                    placeholder="0901234567"
                   />
                 </div>
 
                 <div className="col-span-2 w-full space-y-[5px]">
-                  <label
-                    htmlFor="speaddress"
-                    className="block text-[0.9rem] font-medium"
-                  >
+                  <label htmlFor="speaddress" className="block text-[0.9rem] font-medium">
                     Địa chỉ cụ thể
                   </label>
                   <input
+                    id="speaddress"
                     type="text"
                     name="speaddress"
                     required
                     onChange={handleChange}
                     value={data.speaddress}
                     className="bg-gray-50 border border-gray-300 text-[0.9rem] rounded-sm block w-full p-2 outline-0"
-                    placeholder="Địa chỉ cụ thể"
+                    placeholder="Số nhà, tên đường..."
                   />
                 </div>
 
                 <div className="col-span-2 w-full space-y-[5px]">
-                  <label
-                    htmlFor="city"
-                    className="block text-[0.9rem] font-medium"
-                  >
-                    Tỉnh/thành phố
+                  <label htmlFor="city" className="block text-[0.9rem] font-medium">
+                    Tỉnh/Thành phố
                   </label>
-                  <select
-                    name="city"
-                    required
-                    value={data.city}
-                    onChange={(e) =>
-                      setData((prev) => ({
-                        ...prev,
-                        city: e.target.value,
-                        ward: "",
-                      }))
-                    }
-                    className="bg-gray-50 border border-gray-300   text-[0.9rem] rounded-sm block w-full p-2 outline-0"
-                  >
-                    <option value="">Chọn Tỉnh/thành phố</option>
-                    {provinces?.map((province) => (
-                      <option key={province.id} value={province.province}>
-                        {province.province}
-                      </option>
-                    ))}
-                  </select>
+                  {hasProvinces ? (
+                    <select
+                      id="city"
+                      name="city"
+                      required
+                      value={data.city}
+                      onChange={(e) =>
+                        setData((prev) => ({
+                          ...prev,
+                          city: e.target.value,
+                          ward: "",
+                        }))
+                      }
+                      className="bg-gray-50 border border-gray-300 text-[0.9rem] rounded-sm block w-full p-2 outline-0"
+                    >
+                      <option value="">Chọn Tỉnh/Thành phố</option>
+                      {provinces.map((province) => (
+                        <option key={province.id} value={province.province}>
+                          {province.province}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id="city"
+                      type="text"
+                      name="city"
+                      required
+                      value={data.city}
+                      onChange={handleChange}
+                      placeholder="Nhập Tỉnh/Thành phố"
+                      className="bg-gray-50 border border-gray-300 text-[0.9rem] rounded-sm block w-full p-2 outline-0"
+                    />
+                  )}
                 </div>
 
                 <div className="col-span-2 w-full space-y-[5px]">
-                  <label
-                    htmlFor="ward"
-                    className="block text-[0.9rem] font-medium"
-                  >
-                    Phường/xã
+                  <label htmlFor="ward" className="block text-[0.9rem] font-medium">
+                    Phường/Xã
                   </label>
-                  <select
-                    name="ward"
-                    required
-                    value={data.ward}
-                    onChange={handleChange}
-                    className="bg-gray-50 border border-gray-300   text-[0.9rem] rounded-sm block w-full p-2 outline-0"
-                  >
-                    <option value="">Chọn Phường/xã</option>
-                    {selectedProvince?.wards.map((ward, idx) => (
-                      <option key={idx} value={ward.name}>
-                        {ward.name}
-                      </option>
-                    ))}
-                  </select>
+                  {hasProvinces && selectedProvince?.wards?.length ? (
+                    <select
+                      id="ward"
+                      name="ward"
+                      required
+                      value={data.ward}
+                      onChange={handleChange}
+                      className="bg-gray-50 border border-gray-300 text-[0.9rem] rounded-sm block w-full p-2 outline-0"
+                    >
+                      <option value="">Chọn Phường/Xã</option>
+                      {selectedProvince.wards.map((ward, idx) => (
+                        <option key={idx} value={ward.name}>
+                          {ward.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id="ward"
+                      type="text"
+                      name="ward"
+                      required
+                      value={data.ward}
+                      onChange={handleChange}
+                      placeholder="Nhập Phường/Xã"
+                      className="bg-gray-50 border border-gray-300 text-[0.9rem] rounded-sm block w-full p-2 outline-0"
+                    />
+                  )}
                 </div>
               </div>
 
-              <div className="flex justify-center items-center">
+              <div className="flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={onToggleModal}
+                  className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-medium rounded-sm cursor-pointer"
+                >
+                  Hủy
+                </button>
                 <button
                   type="submit"
-                  className="px-[14px] py-[6px] bg-red-600 text-white text-[0.9rem] font-medium text-center rounded-sm hover:bg-red-700"
+                  disabled={isLoadingAddAddress || isLoadingUpdateAddress}
+                  className="px-5 py-2 bg-[#C62028] hover:bg-[#a91a21] text-white text-sm font-medium rounded-sm cursor-pointer disabled:opacity-60"
                 >
                   {isLoadingAddAddress || isLoadingUpdateAddress
                     ? "Đang lưu..."
-                    : "Lưu"}
+                    : "Lưu địa chỉ"}
                 </button>
               </div>
             </form>
