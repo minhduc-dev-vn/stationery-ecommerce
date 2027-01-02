@@ -19,8 +19,13 @@ export default function useUpdateProduct(id: string) {
       const res = await adminApi.put<Product>(`/api/product/${id}`, formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
+      // Cập nhật trực tiếp cache chi tiết từ phản hồi PUT mới nhất và chỉ revalidate danh sách
+      await mutate(`/api/product/${id}`, res.data, { revalidate: false });
       await mutate(
-        (key) => typeof key === "string" && key.startsWith("/api/product")
+        (key) =>
+          typeof key === "string" &&
+          key.startsWith("/api/product") &&
+          key !== `/api/product/${id}`
       );
       toast.dismiss(loadingToast);
       toast.success("Cập nhật sản phẩm thành công");

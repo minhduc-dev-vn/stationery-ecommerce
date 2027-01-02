@@ -23,6 +23,7 @@ import {
   validateImageFileClient,
 } from "../../../utils/productUtils";
 import Loading from "../../Loading";
+import type { Product } from "../../../types/type";
 
 interface FormErrors {
   name?: string;
@@ -43,6 +44,19 @@ interface PreviewItem {
   url: string;
 }
 
+const mapProductToFormData = (p: Product) => ({
+  name: p.name ?? "",
+  categoryId: p.category?.id ?? "",
+  brandId: p.brand?.id ?? "",
+  saleUnit: p.saleUnit ?? "cây",
+  specification: p.specification ?? "",
+  price: String(p.price ?? 0),
+  discount: String(p.discount ?? 0),
+  stock: String(p.stock ?? 0),
+  description: p.description ?? "",
+  status: String(p.status ?? 1),
+});
+
 function EditProduct() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -51,7 +65,6 @@ function EditProduct() {
     product,
     isLoading: isLoadingProduct,
     error,
-    mutate: mutateProduct,
   } = useGetProduct(id);
   const { categories } = useGetCategories1();
   const { brands } = useGetBrandsAll();
@@ -77,6 +90,9 @@ function EditProduct() {
   const [errors, setErrors] = useState<FormErrors>({});
   const [isConfirming, setIsConfirming] = useState(false);
   const previewsRef = useRef<PreviewItem[]>([]);
+  const initializedProductIdRef = useRef<string | null>(null);
+  const isBusy =
+    isLoading || isConfirming || isReplacingImage || isDeletingImage;
 
   useEffect(() => {
     previewsRef.current = newPreviews;
@@ -88,22 +104,26 @@ function EditProduct() {
     };
   }, []);
 
+  // Khi chuyển sang productId khác: dọn ảnh chọn tạm và lỗi cũ để chuẩn bị khởi tạo lại form
   useEffect(() => {
-    if (product) {
-      setData({
-        name: product.name ?? "",
-        categoryId: product.category?.id ?? "",
-        brandId: product.brand?.id ?? "",
-        saleUnit: product.saleUnit ?? "cây",
-        specification: product.specification ?? "",
-        price: String(product.price ?? 0),
-        discount: String(product.discount ?? 0),
-        stock: String(product.stock ?? 0),
-        description: product.description ?? "",
-        status: String(product.status ?? 1),
-      });
+    if (id !== initializedProductIdRef.current) {
+      previewsRef.current.forEach((item) => URL.revokeObjectURL(item.url));
+      setNewPreviews([]);
+      setErrors({});
     }
-  }, [product]);
+  }, [id]);
+
+  // Chỉ khởi tạo form một lần cho mỗi product.id; không ghi đè dữ liệu chưa lưu khi SWR cập nhật lại danh sách ảnh
+  useEffect(() => {
+    if (
+      product &&
+      product.id === id &&
+      initializedProductIdRef.current !== product.id
+    ) {
+      setData(mapProductToFormData(product));
+      initializedProductIdRef.current = product.id;
+    }
+  }, [product, id]);
 
   const handleChange = (
     e: React.ChangeEvent<
@@ -120,7 +140,7 @@ function EditProduct() {
   const handleSelectNewImages = (e: React.ChangeEvent<HTMLInputElement>) => {
     const incoming = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = "";
-    if (incoming.length === 0) return;
+    if (isBusy || incoming.length === 0) return;
 
     if (
       existingImagesCount + newPreviews.length + incoming.length >
@@ -148,6 +168,7 @@ function EditProduct() {
   };
 
   const handleRemoveNewPreview = (index: number) => {
+    if (isBusy) return;
     setNewPreviews((prev) => {
       const target = prev[index];
       if (target) {
@@ -163,7 +184,7 @@ function EditProduct() {
   ) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file || !id) return;
+    if (isBusy || !file || !id) return;
 
     const errMsg = validateImageFileClient(file);
     if (errMsg) {
@@ -172,22 +193,18 @@ function EditProduct() {
     }
 
     try {
-      const ok = await replaceProductImage(id, imageId, file);
-      if (ok) {
-        await mutateProduct();
-      }
+      // useReplaceProductImage đã tự động revalidate cache SWR (/api/product*) đúng 1 lần
+      await replaceProductImage(id, imageId, file);
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Không thể thay thế hình ảnh."));
     }
   };
 
   const handleDeleteExistingImage = async (imageId: string) => {
-    if (!id) return;
+    if (isBusy || !id) return;
     try {
-      const confirmed = await deleteProductImage(imageId, id);
-      if (confirmed) {
-        await mutateProduct();
-      }
+      // useDeleteProductImage đã tự động revalidate cache SWR (/api/product*) đúng 1 lần
+      await deleteProductImage(imageId, id);
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Không thể xóa hình ảnh."));
     }
@@ -277,7 +294,7 @@ function EditProduct() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isLoading || isConfirming || !validateForm()) return;
+    if (isBusy || !validateForm()) return;
 
     const normalizedName = data.name.trim().replace(/\s+/g, " ");
     const nextStatus = Number(data.status);
@@ -319,7 +336,13 @@ function EditProduct() {
     newPreviews.forEach((item) => formData.append("files", item.file));
 
     try {
-      await updateProduct(formData);
+      const updated = await updateProduct(formData);
+      if (updated) {
+        setData(mapProductToFormData(updated));
+        initializedProductIdRef.current = updated.id;
+      }
+      previewsRef.current.forEach((item) => URL.revokeObjectURL(item.url));
+      setNewPreviews([]);
       navigate("/admin/products");
     } catch (err) {
       const msg = getApiErrorMessage(err, "Không thể cập nhật sản phẩm.");
@@ -727,7 +750,7 @@ function EditProduct() {
                     <label
                       htmlFor={`replace-img-${img.id}`}
                       className={`inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-900 cursor-pointer ${
-                        isReplacingImage ? "opacity-50 pointer-events-none" : ""
+                        isBusy ? "opacity-50 pointer-events-none" : ""
                       }`}
                     >
                       <FiRefreshCw size={13} /> Thay ảnh
@@ -735,7 +758,7 @@ function EditProduct() {
                         id={`replace-img-${img.id}`}
                         type="file"
                         accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                        disabled={isReplacingImage}
+                        disabled={isBusy}
                         onChange={(e) => handleReplaceExistingImage(img.id, e)}
                         className="hidden"
                       />
@@ -743,7 +766,7 @@ function EditProduct() {
 
                     <button
                       type="button"
-                      disabled={isDeletingImage}
+                      disabled={isBusy}
                       aria-label={`Xóa ảnh ${idx + 1}`}
                       onClick={() => handleDeleteExistingImage(img.id)}
                       className="inline-flex items-center gap-1 text-xs font-medium text-red-600 hover:text-red-800 cursor-pointer disabled:opacity-50"
@@ -783,6 +806,7 @@ function EditProduct() {
               type="file"
               accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
               multiple
+              disabled={isBusy}
               onChange={handleSelectNewImages}
               className="hidden"
             />
@@ -806,9 +830,10 @@ function EditProduct() {
                   />
                   <button
                     type="button"
+                    disabled={isBusy}
                     aria-label={`Bỏ ảnh mới ${idx + 1}`}
                     onClick={() => handleRemoveNewPreview(idx)}
-                    className="absolute top-1.5 right-1.5 bg-black/70 hover:bg-[#C62028] text-white rounded-full p-1 cursor-pointer"
+                    className="absolute top-1.5 right-1.5 bg-black/70 hover:bg-[#C62028] text-white rounded-full p-1 cursor-pointer disabled:opacity-50"
                   >
                     <FiX size={14} />
                   </button>
@@ -880,7 +905,7 @@ function EditProduct() {
 
         <div className="flex justify-start gap-4">
           <button
-            disabled={isLoading || isConfirming}
+            disabled={isBusy}
             type="submit"
             className="px-5 py-2.5 bg-[#C62028] hover:bg-[#a81a21] text-white text-[0.9rem] font-medium rounded-sm cursor-pointer disabled:opacity-60"
           >
