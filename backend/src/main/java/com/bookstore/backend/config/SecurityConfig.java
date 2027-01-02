@@ -100,10 +100,13 @@ public class SecurityConfig {
                         "/api/product/active/bestseller",
                         "/api/product/slug/*")
                     .permitAll()
-                    // Thông tin cá nhân của chính tài khoản đăng nhập (cả 4 vai trò)
+                    // Thông tin cá nhân và đổi mật khẩu của chính tài khoản đăng nhập (cả 4 vai
+                    // trò)
                     .requestMatchers(HttpMethod.GET, "/api/user/me")
                     .authenticated()
                     .requestMatchers(HttpMethod.PUT, "/api/user/me")
+                    .authenticated()
+                    .requestMatchers(HttpMethod.PATCH, "/api/user/me/password")
                     .authenticated()
                     // Quản trị tài khoản: chỉ ADMIN
                     .requestMatchers("/api/user/**")

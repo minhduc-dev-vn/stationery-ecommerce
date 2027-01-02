@@ -1,5 +1,6 @@
 package com.bookstore.backend.controller;
 
+import com.bookstore.backend.dto.ChangePasswordRequest;
 import com.bookstore.backend.dto.UpdateProfileRequest;
 import com.bookstore.backend.dto.UserDTO;
 import com.bookstore.backend.entities.User;
@@ -33,6 +34,14 @@ public class UserController {
     return ResponseEntity.ok(userService.updateProfile(userId, request));
   }
 
+  @PatchMapping("/me/password")
+  public ResponseEntity<Map<String, String>> changeMyPassword(
+      @RequestBody ChangePasswordRequest request) {
+    String userId = SecurityUtils.requireCurrentUserId();
+    userService.changePassword(userId, request);
+    return ResponseEntity.ok(Map.of("message", "Đổi mật khẩu thành công. Vui lòng đăng nhập lại."));
+  }
+
   // Quản trị tài khoản (ADMIN)
   @GetMapping("/customer")
   public ResponseEntity<?> getAllCustomers(
@@ -53,8 +62,9 @@ public class UserController {
       @RequestParam(defaultValue = "1") int page,
       @RequestParam(defaultValue = "12") int limit,
       @RequestParam(required = false) String q,
-      @RequestParam(required = false) Integer status) {
-    Page<UserDTO> admins = userService.getAllAdmins(page, limit, q, status);
+      @RequestParam(required = false) Integer status,
+      @RequestParam(required = false) Integer role) {
+    Page<UserDTO> admins = userService.getAllAdmins(page, limit, q, status, role);
     return ResponseEntity.ok(
         Map.of(
             "admins", admins.getContent(),
@@ -78,7 +88,8 @@ public class UserController {
 
   @PutMapping("/{id}")
   public ResponseEntity<UserDTO> updateUser(@PathVariable String id, @RequestBody UserDTO dto) {
-    UserDTO updated = userService.updateUser(id, dto);
+    String actorUserId = SecurityUtils.requireCurrentUserId();
+    UserDTO updated = userService.updateUser(id, dto, actorUserId);
     if (updated == null) {
       return ResponseEntity.notFound().build();
     }
@@ -88,12 +99,13 @@ public class UserController {
   @PatchMapping("/status/{id}")
   public ResponseEntity<?> updateUserStatus(
       @PathVariable String id, @RequestBody Map<String, Integer> body) {
-    Integer status = body.get("status");
+    Integer status = body != null ? body.get("status") : null;
     if (status == null) {
       throw new IllegalArgumentException("Tình trạng không để trống");
     }
 
-    User updated = userService.updateUserStatus(id, status);
+    String actorUserId = SecurityUtils.requireCurrentUserId();
+    User updated = userService.updateUserStatus(id, status, actorUserId);
 
     return ResponseEntity.ok(
         Map.of(
@@ -103,7 +115,8 @@ public class UserController {
 
   @DeleteMapping("/{id}")
   public ResponseEntity<Void> deleteUser(@PathVariable String id) {
-    userService.deleteUser(id);
+    String actorUserId = SecurityUtils.requireCurrentUserId();
+    userService.deleteUser(id, actorUserId);
     return ResponseEntity.noContent().build();
   }
 }

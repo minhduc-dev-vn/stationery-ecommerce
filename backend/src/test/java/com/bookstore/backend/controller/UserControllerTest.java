@@ -50,14 +50,14 @@ class UserControllerTest {
         .build();
   }
 
-  private User mockUserEntity() {
+  private User mockUserEntity(int status) {
     return User.builder()
         .id("u1")
         .email("user@test.com")
         .fullname("Test User")
         .password("123456")
         .role(3)
-        .status(1)
+        .status(status)
         .build();
   }
 
@@ -94,11 +94,26 @@ class UserControllerTest {
         .andExpect(jsonPath("$.password").doesNotExist());
   }
 
+  // Đổi mật khẩu cá nhân (/me/password)
+  @Test
+  @WithMockUser(username = "u1", roles = "CUSTOMER")
+  void changeMyPassword_shouldReturn200() throws Exception {
+    Mockito.doNothing().when(userService).changePassword(eq("u1"), any());
+
+    mockMvc
+        .perform(
+            patch("/api/user/me/password")
+                .with(csrf())
+                .contentType("application/json")
+                .content("{\"currentPassword\":\"oldpass\",\"newPassword\":\"newpass123\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.message").exists());
+  }
+
   // Lấy tất cả khách hàng
   @Test
-  @WithMockUser
+  @WithMockUser(username = "admin-1", roles = "ADMIN")
   void getAllCustomers_shouldReturnPage() throws Exception {
-
     Page<UserDTO> page = new PageImpl<>(List.of(mockUserDTO()));
 
     Mockito.when(userService.getAllCustomers(anyInt(), anyInt(), any(), any())).thenReturn(page);
@@ -111,51 +126,49 @@ class UserControllerTest {
         .andExpect(jsonPath("$.total").value(1));
   }
 
-  // Lấy tất cả quản trị viên
+  // Lấy tất cả quản trị viên & nhân viên (hỗ trợ lọc role)
   @Test
-  @WithMockUser
+  @WithMockUser(username = "admin-1", roles = "ADMIN")
   void getAllAdmins_shouldReturnPage() throws Exception {
-
     Page<UserDTO> page = new PageImpl<>(List.of(mockUserDTO()));
 
-    Mockito.when(userService.getAllAdmins(anyInt(), anyInt(), any(), any())).thenReturn(page);
+    Mockito.when(userService.getAllAdmins(anyInt(), anyInt(), any(), any(), any()))
+        .thenReturn(page);
 
     mockMvc
-        .perform(get("/api/user/admin").param("page", "1").param("limit", "12"))
+        .perform(get("/api/user/admin").param("page", "1").param("limit", "12").param("role", "2"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.admins[0].id").value("u1"))
         .andExpect(jsonPath("$.totalPages").value(1))
         .andExpect(jsonPath("$.total").value(1));
   }
 
-  // lấy người dùng theo id
+  // Lấy người dùng theo id
   @Test
-  @WithMockUser
+  @WithMockUser(username = "admin-1", roles = "ADMIN")
   void getUserById_success() throws Exception {
-
     Mockito.when(userService.getUserById("u1")).thenReturn(Optional.of(mockUserDTO()));
 
     mockMvc
         .perform(get("/api/user/{id}", "u1"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.id").value("u1"))
-        .andExpect(jsonPath("$.email").value("user@test.com"));
+        .andExpect(jsonPath("$.email").value("user@test.com"))
+        .andExpect(jsonPath("$.password").doesNotExist());
   }
 
   @Test
-  @WithMockUser
+  @WithMockUser(username = "admin-1", roles = "ADMIN")
   void getUserById_notFound() throws Exception {
-
     Mockito.when(userService.getUserById("404")).thenReturn(Optional.empty());
 
     mockMvc.perform(get("/api/user/{id}", "404")).andExpect(status().isNotFound());
   }
 
-  // thêm người dùng
+  // Thêm người dùng
   @Test
-  @WithMockUser
+  @WithMockUser(username = "admin-1", roles = "ADMIN")
   void createUser_shouldReturnCreatedUser() throws Exception {
-
     Mockito.when(userService.createUser(any())).thenReturn(mockUserDTO());
 
     mockMvc
@@ -166,18 +179,18 @@ class UserControllerTest {
                 .content(mapper.writeValueAsString(mockUserDTO())))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.id").value("u1"))
-        .andExpect(jsonPath("$.fullname").value("Test User"));
+        .andExpect(jsonPath("$.fullname").value("Test User"))
+        .andExpect(jsonPath("$.password").doesNotExist());
   }
 
-  // cập nhật người dùng
+  // Cập nhật người dùng
   @Test
-  @WithMockUser
+  @WithMockUser(username = "admin-1", roles = "ADMIN")
   void updateUser_success() throws Exception {
-
     UserDTO updated = mockUserDTO();
     updated.setFullname("Updated Name");
 
-    Mockito.when(userService.updateUser(eq("u1"), any())).thenReturn(updated);
+    Mockito.when(userService.updateUser(eq("u1"), any(), eq("admin-1"))).thenReturn(updated);
 
     mockMvc
         .perform(
@@ -190,10 +203,9 @@ class UserControllerTest {
   }
 
   @Test
-  @WithMockUser
+  @WithMockUser(username = "admin-1", roles = "ADMIN")
   void updateUser_notFound() throws Exception {
-
-    Mockito.when(userService.updateUser(eq("404"), any())).thenReturn(null);
+    Mockito.when(userService.updateUser(eq("404"), any(), eq("admin-1"))).thenReturn(null);
 
     mockMvc
         .perform(
@@ -204,12 +216,12 @@ class UserControllerTest {
         .andExpect(status().isNotFound());
   }
 
-  // cập nhật status người dùng
+  // Cập nhật status người dùng (đã khắc phục bất nhất status 0/1 từ T03.5)
   @Test
-  @WithMockUser
+  @WithMockUser(username = "admin-1", roles = "ADMIN")
   void updateUserStatus_shouldReturnUpdatedStatus() throws Exception {
-
-    Mockito.when(userService.updateUserStatus(eq("u1"), eq(0))).thenReturn(mockUserEntity());
+    Mockito.when(userService.updateUserStatus(eq("u1"), eq(0), eq("admin-1")))
+        .thenReturn(mockUserEntity(0));
 
     mockMvc
         .perform(
@@ -219,13 +231,12 @@ class UserControllerTest {
                 .content("{\"status\":0}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.id").value("u1"))
-        .andExpect(jsonPath("$.status").value(1));
+        .andExpect(jsonPath("$.status").value(0));
   }
 
   @Test
-  @WithMockUser
+  @WithMockUser(username = "admin-1", roles = "ADMIN")
   void updateUserStatus_missingStatus_shouldThrow400() throws Exception {
-
     mockMvc
         .perform(
             patch("/api/user/status/{id}", "u1")
@@ -235,12 +246,11 @@ class UserControllerTest {
         .andExpect(status().isBadRequest());
   }
 
-  // xóa người dùng
+  // Xóa người dùng
   @Test
-  @WithMockUser
+  @WithMockUser(username = "admin-1", roles = "ADMIN")
   void deleteUser_shouldReturn204() throws Exception {
-
-    Mockito.doNothing().when(userService).deleteUser("u1");
+    Mockito.doNothing().when(userService).deleteUser("u1", "admin-1");
 
     mockMvc.perform(delete("/api/user/{id}", "u1").with(csrf())).andExpect(status().isNoContent());
   }

@@ -138,4 +138,25 @@ class UserRepositoryTest {
 
     assertThat(result.getTotalElements()).isZero();
   }
+
+  @Test
+  void searchByRolesAndFilters_shouldMatchFullnameOrEmailAndStatus() {
+    Page<User> byFullname =
+        userRepository.searchByRolesAndFilters(Arrays.asList(1), 1, "one", PageRequest.of(0, 10));
+    assertThat(byFullname.getTotalElements()).isEqualTo(1);
+    assertThat(byFullname.getContent().get(0).getEmail()).isEqualTo("admin1@example.com");
+
+    Page<User> byEmailAllStatus =
+        userRepository.searchByRolesAndFilters(
+            Arrays.asList(1), null, "admin2", PageRequest.of(0, 10));
+    assertThat(byEmailAllStatus.getTotalElements()).isEqualTo(1);
+    assertThat(byEmailAllStatus.getContent().get(0).getStatus()).isEqualTo(0);
+  }
+
+  @Test
+  void countByRoleAndStatus_shouldCountMatchingActiveUsers() {
+    assertThat(userRepository.countByRoleAndStatus(1, 1)).isEqualTo(1);
+    assertThat(userRepository.countByRoleAndStatus(1, 0)).isEqualTo(1);
+    assertThat(userRepository.countByRoleAndStatus(3, 1)).isEqualTo(1);
+  }
 }
