@@ -1,75 +1,94 @@
-import Loading from "../Loading";
-import Image from "../Image";
 import { memo, useEffect } from "react";
 import { Link } from "react-router-dom";
 import useGetSuggestion from "../../hooks/client/useGetSuggestion";
+import {
+  FALLBACK_PRODUCT_IMAGE,
+  formatVnd,
+  resolveProductImageUrl,
+} from "../../utils/productUtils";
+import Loading from "../Loading";
+
 type Props = {
   search: string;
+  onSelect?: () => void;
 };
-function Suggestion({ search }: Props) {
-  const { books, isLoading, setKeyword } = useGetSuggestion();
+
+function Suggestion({ search, onSelect }: Props) {
+  const { products, isLoading, setKeyword } = useGetSuggestion();
+
   useEffect(() => {
-    if (search) {
-      setKeyword(search.trim());
-    }
+    setKeyword(search.trim());
   }, [search, setKeyword]);
+
+  if (!search.trim()) return null;
+
   return (
-    <>
-      <div className="p-2.5">
-        <p className="font-medium text-balance">
-          Kết quả tìm kiếm cho <span className="text-[#C62028]">{search}</span>
+    <div className="bg-white border border-gray-200 rounded-md shadow-lg overflow-hidden">
+      <div className="px-3 py-2 border-b border-gray-100 bg-gray-50">
+        <p className="text-xs font-medium text-gray-600">
+          Gợi ý cho <span className="text-[#C62028] font-semibold">"{search}"</span>
         </p>
       </div>
 
-      <div className="overflow-y-auto max-h-96 flex flex-col">
+      <div className="overflow-y-auto max-h-80 flex flex-col divide-y divide-gray-100">
         {isLoading ? (
-          <Loading height={25} size={35} color={"#C62028"} thickness={3} />
-        ) : books.length > 0 ? (
-          books.map((book) => (
-            <div className="flex w-full" key={book.id}>
-              <Link to={`/book/${book.slug}`} className="w-full">
-                <div className="hover:bg-[#F7F7F7] p-2.5 w-full flex gap-3.5 border-t border-gray-200">
-                  <div className="w-[80px] h-[80px] overflow-hidden">
-                    <Image
-                      source={`${import.meta.env.VITE_BACKEND_URL}${
-                        book.images[0].image
-                      }`}
-                      alt={book.title}
-                      className="w-full h-full object-contain z-1 relative"
-                      loading="lazy"
-                    />
-                  </div>
+          <div className="py-4">
+            <Loading height={20} size={26} color="#C62028" thickness={3} />
+          </div>
+        ) : products.length > 0 ? (
+          products.slice(0, 6).map((product) => {
+            const effectivePrice = Math.max(0, product.price - (product.discount || 0));
+            const imgUrl = resolveProductImageUrl(product.images?.[0]?.image);
+            return (
+              <Link
+                key={product.id}
+                to={`/product/${product.slug}`}
+                onClick={onSelect}
+                className="hover:bg-[#F7F7F7] p-2.5 flex gap-3 items-center transition-colors"
+              >
+                <div className="w-14 h-14 rounded border border-gray-200 overflow-hidden bg-white shrink-0">
+                  <img
+                    src={imgUrl}
+                    alt={product.name}
+                    loading="lazy"
+                    onError={(e) => {
+                      const el = e.currentTarget;
+                      if (!el.src.endsWith(FALLBACK_PRODUCT_IMAGE)) {
+                        el.src = FALLBACK_PRODUCT_IMAGE;
+                      }
+                    }}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
 
-                  <div className="flex flex-col gap-1.5">
-                    <p className="font-medium">{book.title}</p>
-                    {book.discount > 0 ? (
-                      <div className="flex items-center gap-[12px]">
-                        <del className="text-[#707072] text-[0.9rem]">
-                          {book.price.toLocaleString("vi-VN")}₫
-                        </del>
-
-                        <p className="font-medium text-[#C62028]">
-                          {(book.price - book.discount).toLocaleString("vi-VN")}
-                          ₫
-                        </p>
-                      </div>
-                    ) : (
-                      <p className="font-medium text-[#C62028]">
-                        {book.price.toLocaleString("vi-VN")}₫
-                      </p>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-gray-800 truncate">
+                    {product.name}
+                  </p>
+                  <p className="text-xs text-gray-500 truncate">
+                    {product.specification} • {product.saleUnit}
+                  </p>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="text-sm font-bold text-[#C62028]">
+                      {formatVnd(effectivePrice)}
+                    </span>
+                    {product.discount > 0 && (
+                      <del className="text-xs text-gray-400">
+                        {formatVnd(product.price)}
+                      </del>
                     )}
                   </div>
                 </div>
               </Link>
-            </div>
-          ))
+            );
+          })
         ) : (
-          <p className="p-4 text-center text-[0.9rem] text-gray-500">
-            Không tìm thấy kết quả
+          <p className="p-4 text-center text-xs text-gray-500">
+            Không tìm thấy sản phẩm phù hợp
           </p>
         )}
       </div>
-    </>
+    </div>
   );
 }
 

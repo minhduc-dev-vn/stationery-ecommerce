@@ -135,9 +135,11 @@ export interface Order {
 }
 
 export interface ProductBuy {
-  id: string;
-  bookId: string;
-  title: string;
+  id?: string;
+  productId: string;
+  name: string;
+  saleUnit: string;
+  specification: string;
   images: string[];
   quantity: number;
   price: number;
@@ -152,10 +154,8 @@ export interface OrderAdd {
   ward: string;
   paymethod: string;
   items: {
-    bookId: string;
+    productId: string;
     quantity: number;
-    price: number;
-    discount: number;
   }[];
 }
 
@@ -172,15 +172,16 @@ export interface Payment {
 
 export interface ProductInCart {
   id: string;
-  bookId: string;
-  title: string;
+  productId: string;
+  name: string;
+  saleUnit: string;
+  specification: string;
+  slug: string;
   images: string[];
   price: number;
   discount: number;
-  slug: string;
-  name:string;
-  quantity: number;
   stock: number;
+  quantity: number;
 }
 
 export interface Cart {

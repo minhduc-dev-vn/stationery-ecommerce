@@ -60,7 +60,7 @@ function BookDetail({ book }: Props) {
     }
 
     try {
-      await addItem(user.id, book?.id, quantity);
+      await addItem(book?.id, quantity);
       mutate();
     } catch (err: any) {
       toast.error(err?.response?.data?.message);

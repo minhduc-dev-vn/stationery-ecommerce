@@ -1,25 +1,23 @@
-import axios from "axios";
-import useSWR from "swr";
-import type { Book } from "../../types/type";
 import { useState } from "react";
+import useSWR from "swr";
+import { publicFetcher } from "../../api/httpClient";
+import type { Product } from "../../types/type";
 
 interface ResponseType {
-  books: Book[];
+  products: Product[];
 }
 
-const fetcher = (url: string) => axios.get(url).then((res) => res.data);
-
 export default function useGetSuggestion() {
-  const query = new URLSearchParams();
   const [keyword, setKeyword] = useState("");
-  if (keyword) query.set("q", keyword);
-  const url = `${
-    import.meta.env.VITE_BACKEND_URL
-  }/api/book/active?${query.toString()}`;
+  const trimmed = keyword.trim();
+
+  const url = trimmed
+    ? `/api/product/active?q=${encodeURIComponent(trimmed)}&page=1`
+    : null;
 
   const { data, error, isLoading, mutate } = useSWR<ResponseType>(
     url,
-    fetcher,
+    publicFetcher,
     {
       shouldRetryOnError: false,
       revalidateOnFocus: false,
@@ -27,7 +25,7 @@ export default function useGetSuggestion() {
   );
 
   return {
-    books: data?.books ?? [],
+    products: data?.products ?? [],
     setKeyword,
     isLoading,
     error,
