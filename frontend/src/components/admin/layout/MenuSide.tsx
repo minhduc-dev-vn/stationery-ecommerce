@@ -8,6 +8,7 @@ import {
   LuChartNoAxesCombined,
   LuPackage,
   LuTag,
+  LuTicket,
 } from "react-icons/lu";
 import { RiShoppingBag4Line } from "react-icons/ri";
 import { TbCategoryPlus } from "react-icons/tb";
@@ -95,6 +96,12 @@ const ADMIN_MENU_GROUPS: MenuGroup[] = [
         label: "Giao dịch thanh toán",
         path: "/admin/payments",
         allowedRoles: [USER_ROLE.ADMIN, USER_ROLE.SALES_STAFF],
+      },
+      {
+        icon: <LuTicket size={20} />,
+        label: "Mã giảm giá",
+        path: "/admin/vouchers",
+        allowedRoles: [USER_ROLE.ADMIN],
       },
     ],
   },

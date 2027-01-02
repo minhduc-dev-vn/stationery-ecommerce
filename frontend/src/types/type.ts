@@ -91,6 +91,9 @@ export interface Order {
   paymethod: string;
   items: ProductBuy[];
   status: number;
+  subtotal?: number;
+  voucherCode?: string | null;
+  voucherDiscount?: number;
   total: number;
   createdAt: string;
 }
@@ -114,10 +117,87 @@ export interface OrderAdd {
   city: string;
   ward: string;
   paymethod: string;
+  voucherCode?: string;
+  expectedTotal?: number;
   items: {
     productId: string;
     quantity: number;
   }[];
+}
+
+export type VoucherDiscountType = "PERCENTAGE" | "FIXED_AMOUNT";
+export type VoucherStatusCode =
+  | "UPCOMING"
+  | "ACTIVE"
+  | "EXPIRED"
+  | "EXHAUSTED"
+  | "PAUSED";
+
+export interface Voucher {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  discountType: VoucherDiscountType;
+  discountValue: number;
+  minOrderAmount: number;
+  maxDiscountAmount?: number | null;
+  usageLimit: number;
+  perUserLimit: number;
+  usedCount: number;
+  remainingCount: number;
+  startAt: string;
+  endAt: string;
+  active: boolean;
+  status: VoucherStatusCode;
+  hasUsageHistory?: boolean;
+  userUsedCount?: number | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface VoucherFormPayload {
+  code: string;
+  name: string;
+  description?: string;
+  discountType: VoucherDiscountType;
+  discountValue: number;
+  minOrderAmount: number;
+  maxDiscountAmount?: number | null;
+  usageLimit: number;
+  perUserLimit: number;
+  startAt: string;
+  endAt: string;
+  active: boolean;
+}
+
+export interface VoucherUsageItem {
+  id: string;
+  voucherId: string;
+  voucherCode: string;
+  orderId: string;
+  orderCode: string;
+  userId: string;
+  userEmail: string;
+  userFullname: string;
+  discountAmount: number;
+  status: "RESERVED" | "USED" | "RELEASED" | "REFUNDED";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VoucherValidateResponse {
+  valid: boolean;
+  voucherCode: string;
+  voucherName: string;
+  discountType: VoucherDiscountType;
+  discountValue: number;
+  maxDiscountAmount?: number | null;
+  minOrderAmount: number;
+  subtotal: number;
+  discountAmount: number;
+  finalTotal: number;
+  message: string;
 }
 
 export interface Payment {

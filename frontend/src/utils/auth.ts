@@ -190,6 +190,7 @@ function isScopedEndpoint(endpoint: string, scope: AuthScope): boolean {
       path.startsWith("/api/address") ||
       path.startsWith("/api/order/me") ||
       path.startsWith("/api/order/user") ||
+      path.startsWith("/api/vouchers") ||
       path === "/api/user/me"
     );
   }
@@ -218,6 +219,7 @@ function isScopedEndpoint(endpoint: string, scope: AuthScope): boolean {
     path.startsWith("/api/user") ||
     path.startsWith("/api/category") ||
     path.startsWith("/api/product") ||
-    path.startsWith("/api/brand")
+    path.startsWith("/api/brand") ||
+    path.startsWith("/api/admin/vouchers")
   );
 }

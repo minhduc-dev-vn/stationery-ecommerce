@@ -58,6 +58,27 @@ function PaymentPolicyPage() {
         </ul>
       ),
     },
+    {
+      title: "Áp dụng mã giảm giá (Voucher) và hoàn lượt",
+      content: (
+        <ul className="list-disc pl-5 space-y-1.5">
+          <li>
+            Mỗi đơn hàng chỉ sử dụng tối đa <strong>01 mã giảm giá</strong>,
+            tính trên giá bán thực tế của sản phẩm (đã trừ giảm giá trực tiếp
+            trên sản phẩm nếu có) và không làm tổng thanh toán giảm về 0đ.
+          </li>
+          <li>
+            Đơn hàng COD bị hủy hợp lệ trước khi giao hoặc đơn MoMo chưa thanh
+            toán bị hủy/hết hạn sẽ được hoàn/giải phóng lượt sử dụng mã giảm giá
+            đúng một lần.
+          </li>
+          <li>
+            Đơn hàng đã giao thành công sau đó trả hàng không tự động cấp lại
+            lượt mã giảm giá.
+          </li>
+        </ul>
+      ),
+    },
   ];
 
   return (

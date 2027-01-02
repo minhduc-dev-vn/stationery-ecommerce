@@ -223,9 +223,40 @@ function OrderInfo({ order, isLoading, onMutate }: Props) {
                 })}
               </tbody>
               <tfoot>
+                {(order.voucherDiscount ?? 0) > 0 && (
+                  <>
+                    <tr className="border-t border-gray-200 bg-gray-50/60">
+                      <td
+                        colSpan={3}
+                        className="px-4 py-2.5 text-right text-gray-600 font-medium"
+                      >
+                        Tổng tiền hàng trước voucher:
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-semibold text-gray-800 whitespace-nowrap">
+                        {formatVnd(
+                          order.subtotal && order.subtotal > 0
+                            ? order.subtotal
+                            : order.total + (order.voucherDiscount ?? 0)
+                        )}
+                      </td>
+                    </tr>
+                    <tr className="bg-emerald-50/40 text-emerald-700">
+                      <td
+                        colSpan={3}
+                        className="px-4 py-2.5 text-right font-medium"
+                      >
+                        Giảm giá voucher{" "}
+                        {order.voucherCode ? `(${order.voucherCode})` : ""}:
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-bold whitespace-nowrap">
+                        -{formatVnd(order.voucherDiscount ?? 0)}
+                      </td>
+                    </tr>
+                  </>
+                )}
                 <tr className="border-t-2 border-gray-200 bg-gray-50">
                   <td colSpan={3} className="p-4 text-right font-bold text-base">
-                    Tổng cộng:
+                    Tổng thanh toán:
                   </td>
                   <td className="p-4 text-right font-extrabold text-lg text-[#C62028] whitespace-nowrap">
                     {formatVnd(order.total)}

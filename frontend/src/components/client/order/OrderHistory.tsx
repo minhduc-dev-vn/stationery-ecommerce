@@ -175,12 +175,23 @@ function OrderHistory() {
                 </div>
 
                 <div className="py-3.5 border-t border-gray-100 flex justify-between items-center flex-wrap gap-2">
-                  <p className="text-sm font-semibold text-gray-800">
-                    Tổng thanh toán:{" "}
-                    <span className="text-base font-bold text-[#C62028]">
-                      {formatVnd(order.total)}
-                    </span>
-                  </p>
+                  <div className="space-y-0.5">
+                    {(order.voucherDiscount ?? 0) > 0 && (
+                      <p className="text-xs text-emerald-700 font-medium">
+                        Mã giảm giá{" "}
+                        <span className="font-mono font-bold">
+                          {order.voucherCode}
+                        </span>
+                        : -{formatVnd(order.voucherDiscount ?? 0)}
+                      </p>
+                    )}
+                    <p className="text-sm font-semibold text-gray-800">
+                      Tổng thanh toán:{" "}
+                      <span className="text-base font-bold text-[#C62028]">
+                        {formatVnd(order.total)}
+                      </span>
+                    </p>
+                  </div>
 
                   <Link
                     to={`/order/${order.orderCode}`}

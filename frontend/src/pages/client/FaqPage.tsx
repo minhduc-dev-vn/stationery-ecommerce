@@ -51,6 +51,12 @@ const FAQ_ITEMS: FaqItem[] = [
     answer: `Bạn nên kiểm tra ngoại quan gói hàng và số lượng ngay khi nhận. Nếu phát hiện giao nhầm mẫu, sai quy cách, thiếu số lượng hoặc sản phẩm bị móp méo, hãy chụp ảnh gói hàng cùng mã đơn và liên hệ ${STORE_INFO.supportEmail} hoặc ${STORE_INFO.hotline} trong vòng 48 giờ để được ưu tiên xử lý.`,
     link: { to: "/contact", label: "Xem thông tin liên hệ hỗ trợ" },
   },
+  {
+    question: "8. Cách sử dụng mã giảm giá (voucher) và quy định hoàn lượt?",
+    answer:
+      "Mỗi đơn hàng được áp dụng tối đa 1 mã giảm giá đang hoạt động trên tổng giá bán thực tế của sản phẩm (sau giảm giá từng sản phẩm) khi đáp ứng giá trị đơn tối thiểu và giới hạn lượt. Khi bạn hủy đơn COD hợp lệ trước lúc giao, hệ thống hoàn lại lượt sử dụng mã đúng một lần (mã đã hết hạn vẫn không dùng lại được). Đơn đã giao thành công rồi trả hàng sẽ không tự động cấp lại lượt voucher.",
+    link: { to: "/vouchers", label: "Xem mã giảm giá đang có" },
+  },
 ];
 
 function FaqPage() {

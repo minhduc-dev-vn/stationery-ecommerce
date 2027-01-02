@@ -115,6 +115,16 @@ function MenuMobile({ isOpen, onToggleMenu }: MenuMobileProps) {
 
           <li className="border-b border-gray-200 text-black font-semibold">
             <Link
+              to="/vouchers"
+              onClick={onToggleMenu}
+              className="block py-[14px]"
+            >
+              Mã giảm giá
+            </Link>
+          </li>
+
+          <li className="border-b border-gray-200 text-black font-semibold">
+            <Link
               to="/about"
               onClick={onToggleMenu}
               className="block py-[14px]"

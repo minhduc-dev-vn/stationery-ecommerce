@@ -59,6 +59,14 @@ function Footer() {
               </li>
               <li>
                 <Link
+                  to="/vouchers"
+                  className="text-gray-500 font-medium hover:text-black"
+                >
+                  Mã giảm giá
+                </Link>
+              </li>
+              <li>
+                <Link
                   to="/cart"
                   className="text-gray-500 font-medium hover:text-black"
                 >

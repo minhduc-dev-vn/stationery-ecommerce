@@ -1,6 +1,15 @@
 import { useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { formatVnd } from "../../utils/productUtils";
 import Image from "../Image";
+
+interface OrderResultSummary {
+  orderCode: string;
+  subtotal: number;
+  voucherCode?: string | null;
+  voucherDiscount?: number;
+  total: number;
+}
 
 function OrderResult() {
   const location = useLocation();
@@ -9,6 +18,9 @@ function OrderResult() {
 
   const result = searchParams.get("result");
   const orderCode = searchParams.get("orderCode");
+  const orderSummary =
+    ((location.state as { orderSummary?: OrderResultSummary } | null)
+      ?.orderSummary) ?? null;
 
   useEffect(() => {
     if (!result) {
@@ -42,6 +54,31 @@ function OrderResult() {
               Cảm ơn Quý khách đã mua văn phòng phẩm tại Góc Bút. Đơn hàng của
               bạn đã được ghi nhận và đang chờ cửa hàng xác nhận.
             </p>
+            {orderSummary && (
+              <div className="max-w-sm mx-auto bg-gray-50 border border-gray-200 rounded-sm p-4 text-left text-sm space-y-1.5">
+                <div className="flex justify-between text-gray-600">
+                  <span>Tạm tính</span>
+                  <span>{formatVnd(orderSummary.subtotal)}</span>
+                </div>
+                {(orderSummary.voucherDiscount ?? 0) > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-medium">
+                    <span>
+                      Mã giảm giá{" "}
+                      {orderSummary.voucherCode
+                        ? `(${orderSummary.voucherCode})`
+                        : ""}
+                    </span>
+                    <span>-{formatVnd(orderSummary.voucherDiscount ?? 0)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between font-bold text-gray-900 pt-1.5 border-t border-gray-200">
+                  <span>Tổng thanh toán</span>
+                  <span className="text-[#C62028]">
+                    {formatVnd(orderSummary.total)}
+                  </span>
+                </div>
+              </div>
+            )}
           </>
         ) : result === "pending" ? (
           <>

@@ -36,6 +36,7 @@ const PaymentPolicyPage = lazy(
 const PrivacyPolicyPage = lazy(
   () => import("./pages/client/PrivacyPolicyPage")
 );
+const VouchersPage = lazy(() => import("./pages/client/VouchersPage"));
 
 const LoginAdminPage = lazy(() => import("./pages/admin/LoginAdminPage"));
 const DashboardPage = lazy(() => import("./pages/admin/DashboardPage"));
@@ -61,6 +62,7 @@ const OrderDetailAdminPage = lazy(
   () => import("./pages/admin/OrderDetailAdminPage")
 );
 const PaymentPage = lazy(() => import("./pages/admin/PaymentPage"));
+const VoucherAdminPage = lazy(() => import("./pages/admin/VoucherAdminPage"));
 
 function LayoutRoute() {
   return (
@@ -91,6 +93,7 @@ function LayoutRoute() {
         <Route path="/products/:slug" element={<ProductCategoryPage />} />
         <Route path="/product/:slug" element={<ProductDetailPage />} />
         <Route path="/sale" element={<ProductSalePage />} />
+        <Route path="/vouchers" element={<VouchersPage />} />
 
         {/* Giới thiệu, hỗ trợ khách hàng và chính sách cửa hàng (T13) */}
         <Route path="/about" element={<AboutPage />} />
@@ -487,6 +490,19 @@ function LayoutRoute() {
               redirectPath="/admin/login"
             >
               <PaymentPage />
+            </PrivateRoute>
+          }
+        />
+        {/* Quản lý mã giảm giá (Voucher): CHỈ ADMIN */}
+        <Route
+          path="/admin/vouchers"
+          element={
+            <PrivateRoute
+              type="admin"
+              allowedRoles={[USER_ROLE.ADMIN]}
+              redirectPath="/admin/login"
+            >
+              <VoucherAdminPage />
             </PrivateRoute>
           }
         />
