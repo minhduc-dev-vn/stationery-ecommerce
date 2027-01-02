@@ -4,7 +4,11 @@ import { Toaster, toast } from "react-hot-toast";
 import { useSWRConfig } from "swr";
 import LayoutRoute from "./LayoutRoute";
 import ScrollToTop from "./components/ScrollToTop";
-import { AUTH_EXPIRED_EVENT, type AuthExpiredDetail } from "./utils/auth";
+import {
+  AUTH_EXPIRED_EVENT,
+  type AuthExpiredDetail,
+  isScopedCacheKey,
+} from "./utils/auth";
 
 function SessionExpiredListener() {
   const { mutate } = useSWRConfig();
@@ -17,7 +21,9 @@ function SessionExpiredListener() {
         customEvent.detail?.message ||
         "Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.";
 
-      void mutate(() => true, undefined, { revalidate: false });
+      void mutate((key) => isScopedCacheKey(key, scope), undefined, {
+        revalidate: false,
+      });
       toast.error(message, { id: `auth-expired-${scope}` });
     };
 

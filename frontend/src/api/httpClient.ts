@@ -11,9 +11,14 @@ import {
   notifySessionExpired,
 } from "../utils/auth";
 
-export const BACKEND_URL = (
-  import.meta.env.VITE_BACKEND_URL || "http://localhost:8081"
-).replace(/\/+$/, "");
+const envBackendUrl = (
+  import.meta as ImportMeta & { env?: Record<string, string | undefined> }
+).env?.VITE_BACKEND_URL;
+
+export const BACKEND_URL = (envBackendUrl || "http://localhost:8081").replace(
+  /\/+$/,
+  ""
+);
 
 export interface ApiErrorPayload {
   status?: number;
@@ -25,12 +30,60 @@ export interface GocButRequestConfig extends InternalAxiosRequestConfig {
   skipAuthErrorHandler?: boolean;
 }
 
-function isBackendRequest(config: InternalAxiosRequestConfig): boolean {
-  const url = config.url ?? "";
-  if (!/^https?:\/\//i.test(url)) {
-    return true;
+function parseHttpUrl(rawUrl: string, base?: string): URL | null {
+  try {
+    const resolved = base ? new URL(rawUrl, base) : new URL(rawUrl);
+    if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
+      return null;
+    }
+    return resolved;
+  } catch {
+    return null;
   }
-  return url.startsWith(BACKEND_URL);
+}
+
+export function resolveRequestUrl(
+  url?: string,
+  baseURL?: string
+): URL | null {
+  const trimmedUrl = typeof url === "string" ? url.trim() : "";
+  const trimmedBase = typeof baseURL === "string" ? baseURL.trim() : "";
+
+  if (!trimmedUrl) {
+    return trimmedBase ? parseHttpUrl(trimmedBase) : null;
+  }
+
+  // URL tuyệt đối có scheme (http:, https:, javascript:, data:, ...)
+  if (/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmedUrl)) {
+    return parseHttpUrl(trimmedUrl);
+  }
+
+  // URL tương đối hoặc protocol-relative (//host/path) cần baseURL hợp lệ
+  if (!trimmedBase) {
+    return null;
+  }
+
+  const normalizedBase = trimmedBase.endsWith("/")
+    ? trimmedBase
+    : `${trimmedBase}/`;
+  return parseHttpUrl(trimmedUrl, normalizedBase);
+}
+
+export function isBackendRequest(
+  config: Pick<InternalAxiosRequestConfig, "url" | "baseURL">,
+  backendUrl: string = BACKEND_URL
+): boolean {
+  const backendParsed = parseHttpUrl(backendUrl.trim());
+  if (!backendParsed) {
+    return false;
+  }
+
+  const targetUrl = resolveRequestUrl(config.url, config.baseURL);
+  if (!targetUrl) {
+    return false;
+  }
+
+  return targetUrl.origin === backendParsed.origin;
 }
 
 export function getApiErrorMessage(
@@ -65,9 +118,12 @@ export function isForbiddenError(error: unknown): boolean {
   return axios.isAxiosError(error) && error.response?.status === 403;
 }
 
-function createApiInstance(scope?: AuthScope): AxiosInstance {
+export function createApiInstance(
+  scope?: AuthScope,
+  backendUrl: string = BACKEND_URL
+): AxiosInstance {
   const instance = axios.create({
-    baseURL: BACKEND_URL,
+    baseURL: backendUrl,
     timeout: 15000,
     headers: {
       Accept: "application/json",
@@ -75,9 +131,12 @@ function createApiInstance(scope?: AuthScope): AxiosInstance {
   });
 
   instance.interceptors.request.use((config) => {
-    const isTargetBackend = isBackendRequest(config);
+    const isTargetBackend = isBackendRequest(config, backendUrl);
     if (!isTargetBackend) {
       if (config.headers) {
+        if (typeof config.headers.delete === "function") {
+          config.headers.delete("Authorization");
+        }
         delete config.headers.Authorization;
       }
       return config;
@@ -88,6 +147,9 @@ function createApiInstance(scope?: AuthScope): AxiosInstance {
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
       } else if (config.headers) {
+        if (typeof config.headers.delete === "function") {
+          config.headers.delete("Authorization");
+        }
         delete config.headers.Authorization;
       }
     }
@@ -100,8 +162,11 @@ function createApiInstance(scope?: AuthScope): AxiosInstance {
     (error: AxiosError<ApiErrorPayload>) => {
       const reqConfig = error.config as GocButRequestConfig | undefined;
       const status = error.response?.status;
+      const isTargetBackend = reqConfig
+        ? isBackendRequest(reqConfig, backendUrl)
+        : false;
 
-      if (!reqConfig?.skipAuthErrorHandler && scope) {
+      if (isTargetBackend && !reqConfig?.skipAuthErrorHandler && scope) {
         if (status === 401) {
           const hadToken = Boolean(getAuthToken(scope));
           clearAuthToken(scope);

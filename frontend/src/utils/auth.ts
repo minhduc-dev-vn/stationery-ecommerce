@@ -1,5 +1,3 @@
-import Cookies from "js-cookie";
-
 export const USER_ROLE = {
   ADMIN: 0,
   SALES_STAFF: 1,
@@ -77,6 +75,7 @@ export function getLoginPathByScope(scope: AuthScope): string {
 
 export function getAuthToken(scope: AuthScope): string | null {
   try {
+    if (typeof window === "undefined") return null;
     const token = window.localStorage.getItem(TOKEN_STORAGE_KEYS[scope]);
     return token && token.trim().length > 0 ? token.trim() : null;
   } catch {
@@ -86,31 +85,102 @@ export function getAuthToken(scope: AuthScope): string | null {
 
 export function setAuthToken(scope: AuthScope, token: string): void {
   try {
+    if (typeof window === "undefined") return;
     window.localStorage.setItem(TOKEN_STORAGE_KEYS[scope], token);
+    window.dispatchEvent(
+      new CustomEvent(AUTH_CHANGED_EVENT, { detail: { scope } })
+    );
   } catch {
     // Bỏ qua nếu trình duyệt chặn storage
   }
-  // Xóa cookie cũ của bản Fahasa T01 để tránh trùng lặp nguồn lưu trữ
-  Cookies.remove(scope === "admin" ? "token-admin" : "token-client");
-  Cookies.remove("token");
-  window.dispatchEvent(new CustomEvent(AUTH_CHANGED_EVENT, { detail: { scope } }));
 }
 
 export function clearAuthToken(scope: AuthScope): void {
   try {
+    if (typeof window === "undefined") return;
     window.localStorage.removeItem(TOKEN_STORAGE_KEYS[scope]);
+    window.dispatchEvent(
+      new CustomEvent(AUTH_CHANGED_EVENT, { detail: { scope } })
+    );
   } catch {
     // Bỏ qua nếu trình duyệt chặn storage
   }
-  Cookies.remove(scope === "admin" ? "token-admin" : "token-client");
-  Cookies.remove("token");
-  window.dispatchEvent(new CustomEvent(AUTH_CHANGED_EVENT, { detail: { scope } }));
 }
 
 export function notifySessionExpired(scope: AuthScope, message?: string): void {
+  if (typeof window === "undefined") return;
   window.dispatchEvent(
     new CustomEvent<AuthExpiredDetail>(AUTH_EXPIRED_EVENT, {
       detail: { scope, message },
     })
+  );
+}
+
+/**
+ * Xác định khóa cache SWR thuộc khu vực phiên nào để khi đăng nhập, đăng xuất
+ * hoặc hết hạn ở một khu vực (client/admin) sẽ chỉ dọn sạch dữ liệu của khu vực đó,
+ * không làm ảnh hưởng phiên hoặc cache của khu vực còn lại.
+ */
+export function isScopedCacheKey(key: unknown, scope: AuthScope): boolean {
+  if (Array.isArray(key) && key.length > 0) {
+    if (key[0] === "/api/auth/me") {
+      return key[1] === scope;
+    }
+
+    const endpoint = key.find(
+      (part): part is string =>
+        typeof part === "string" && part.startsWith("/api/")
+    );
+    if (endpoint) {
+      return isScopedEndpoint(endpoint, scope);
+    }
+    return false;
+  }
+
+  if (typeof key === "string") {
+    return isScopedEndpoint(key, scope);
+  }
+
+  return false;
+}
+
+function isScopedEndpoint(endpoint: string, scope: AuthScope): boolean {
+  const path = endpoint.split("?")[0];
+
+  if (scope === "client") {
+    return (
+      path.startsWith("/api/cart") ||
+      path.startsWith("/api/address") ||
+      path.startsWith("/api/order/me") ||
+      path.startsWith("/api/order/user") ||
+      path === "/api/user/me"
+    );
+  }
+
+  // scope === "admin"
+  if (
+    path === "/api/category/active" ||
+    path === "/api/brand/all" ||
+    path.startsWith("/api/product/active") ||
+    path.startsWith("/api/product/slug")
+  ) {
+    return false;
+  }
+
+  if (
+    path.startsWith("/api/order/me") ||
+    path.startsWith("/api/order/user") ||
+    path === "/api/user/me"
+  ) {
+    return false;
+  }
+
+  return (
+    path.startsWith("/api/order") ||
+    path.startsWith("/api/payment") ||
+    path.startsWith("/api/user") ||
+    path.startsWith("/api/category") ||
+    path.startsWith("/api/product") ||
+    path.startsWith("/api/brand")
   );
 }

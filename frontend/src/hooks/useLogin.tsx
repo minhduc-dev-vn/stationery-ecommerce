@@ -15,6 +15,7 @@ import {
   clearAuthToken,
   getDefaultRouteByRole,
   isCustomerRole,
+  isScopedCacheKey,
   isStaffRole,
   setAuthToken,
 } from "../utils/auth";
@@ -61,8 +62,10 @@ export default function useLogin(scope: AuthScope = "client") {
         return false;
       }
 
-      // Dọn sạch cache dữ liệu tài khoản trước đó trước khi lưu phiên mới
-      await mutate(() => true, undefined, { revalidate: false });
+      // Dọn sạch cache dữ liệu thuộc đúng scope trước khi lưu phiên mới
+      await mutate((key) => isScopedCacheKey(key, scope), undefined, {
+        revalidate: false,
+      });
       setAuthToken(scope, token);
 
       // Xác nhận và đồng bộ trạng thái tài khoản trực tiếp từ /api/auth/me

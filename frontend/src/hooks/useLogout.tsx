@@ -12,6 +12,7 @@ import {
   clearAuthToken,
   getAuthToken,
   getLoginPathByScope,
+  isScopedCacheKey,
 } from "../utils/auth";
 
 export default function useLogout() {
@@ -36,7 +37,9 @@ export default function useLogout() {
       }
 
       clearAuthToken(type);
-      await mutate(() => true, undefined, { revalidate: false });
+      await mutate((key) => isScopedCacheKey(key, type), undefined, {
+        revalidate: false,
+      });
       toast.success("Đã đăng xuất");
       navigate(getLoginPathByScope(type), { replace: true });
     } finally {
