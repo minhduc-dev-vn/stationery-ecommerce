@@ -8,7 +8,9 @@ import com.bookstore.backend.security.UserRole;
 import com.bookstore.backend.utils.JwtUtils;
 import jakarta.servlet.DispatcherType;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -29,6 +31,9 @@ public class SecurityConfig {
 
   @Value("${frontend.url:http://localhost:5173}")
   private String frontendUrl;
+
+  @Value("${app.cors.allowed-origins:}")
+  private String corsAllowedOrigins;
 
   private final JwtUtils jwtUtils;
   private final UserRepository userRepository;
@@ -207,9 +212,16 @@ public class SecurityConfig {
   @Bean
   public CorsConfigurationSource corsConfigurationSource() {
     CorsConfiguration config = new CorsConfiguration();
-    List<String> allowedOrigins =
-        Arrays.stream(frontendUrl.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
-    config.setAllowedOrigins(allowedOrigins);
+    Set<String> allowedOrigins = new LinkedHashSet<>();
+    String rawOrigins =
+        (corsAllowedOrigins != null && !corsAllowedOrigins.isBlank())
+            ? corsAllowedOrigins + "," + frontendUrl
+            : frontendUrl;
+    Arrays.stream(rawOrigins.split(","))
+        .map(String::trim)
+        .filter(s -> !s.isEmpty())
+        .forEach(allowedOrigins::add);
+    config.setAllowedOrigins(List.copyOf(allowedOrigins));
     config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
     config.setAllowedHeaders(
         List.of("Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"));
