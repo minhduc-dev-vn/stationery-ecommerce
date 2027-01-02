@@ -21,6 +21,7 @@ import jakarta.persistence.EntityNotFoundException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -44,6 +45,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class OrderService {
+
+  static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
   private static final Comparator<ProductImage> IMAGE_COMPARATOR =
       Comparator.comparing(
@@ -138,46 +141,23 @@ public class OrderService {
     return dto;
   }
 
-  // Order cho admin
+  // Order cho admin: tìm theo mã đơn, họ tên hoặc SĐT người nhận, kết hợp trạng thái và khoảng ngày
   public Page<OrderDTO> getAllOrders(
-      int page, int limit, String orderCode, Integer status, LocalDate start, LocalDate end) {
-    Pageable pageable = PageRequest.of(page - 1, limit, Sort.by("createdAt").descending());
-    Page<Order> orderPage;
-
-    LocalDateTime startDateTime = null;
-    LocalDateTime endDateTime = null;
-    if (start != null) startDateTime = start.atStartOfDay();
-    if (end != null) endDateTime = end.atTime(LocalTime.MAX);
-
-    if ((orderCode != null && !orderCode.isEmpty())
-        && status != null
-        && startDateTime != null
-        && endDateTime != null) {
-      orderPage =
-          orderRepository.findByOrderCodeContainingIgnoreCaseAndStatusAndCreatedAtBetween(
-              orderCode, status, startDateTime, endDateTime, pageable);
-    } else if ((orderCode != null && !orderCode.isEmpty())
-        && startDateTime != null
-        && endDateTime != null) {
-      orderPage =
-          orderRepository.findByOrderCodeContainingIgnoreCaseAndCreatedAtBetween(
-              orderCode, startDateTime, endDateTime, pageable);
-    } else if (status != null && startDateTime != null && endDateTime != null) {
-      orderPage =
-          orderRepository.findByStatusAndCreatedAtBetween(
-              status, startDateTime, endDateTime, pageable);
-    } else if (startDateTime != null && endDateTime != null) {
-      orderPage = orderRepository.findByCreatedAtBetween(startDateTime, endDateTime, pageable);
-    } else if ((orderCode != null && !orderCode.isEmpty()) && status != null) {
-      orderPage =
-          orderRepository.findByOrderCodeContainingIgnoreCaseAndStatus(orderCode, status, pageable);
-    } else if (orderCode != null && !orderCode.isEmpty()) {
-      orderPage = orderRepository.findByOrderCodeContainingIgnoreCase(orderCode, pageable);
-    } else if (status != null) {
-      orderPage = orderRepository.findByStatus(status, pageable);
-    } else {
-      orderPage = orderRepository.findAll(pageable);
+      int page, int limit, String q, Integer status, LocalDate start, LocalDate end) {
+    if (start != null && end != null && start.isAfter(end)) {
+      throw new IllegalArgumentException("Ngày bắt đầu không được lớn hơn ngày kết thúc");
     }
+
+    int safePage = Math.max(page, 1);
+    int safeLimit = Math.min(Math.max(limit, 1), 100);
+    Pageable pageable = PageRequest.of(safePage - 1, safeLimit, Sort.by("createdAt").descending());
+
+    String keyword = (q != null && !q.trim().isEmpty()) ? q.trim() : null;
+    LocalDateTime startDateTime = start != null ? start.atStartOfDay() : null;
+    LocalDateTime endDateTime = end != null ? end.atTime(LocalTime.MAX) : null;
+
+    Page<Order> orderPage =
+        orderRepository.findAdminOrders(keyword, status, startDateTime, endDateTime, pageable);
 
     return orderPage.map(this::convertToDTO);
   }
@@ -510,7 +490,7 @@ public class OrderService {
             .paymethod(paymethod)
             .status(status)
             .user(user)
-            .createdAt(LocalDateTime.now())
+            .createdAt(LocalDateTime.now(VIETNAM_ZONE))
             .build();
 
     List<OrderDetail> details = new ArrayList<>();
@@ -615,10 +595,11 @@ public class OrderService {
     return total != null ? total : 0L;
   }
 
-  // Doanh thu của orders có status = 3 tạo trong ngày
+  // Doanh thu của orders có status = 3 tạo trong ngày theo múi giờ Việt Nam (UTC+7)
   public long getTodayRevenue() {
-    LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
-    LocalDateTime endOfDay = LocalDate.now().atTime(LocalTime.MAX);
+    LocalDate todayVn = LocalDate.now(VIETNAM_ZONE);
+    LocalDateTime startOfDay = todayVn.atStartOfDay();
+    LocalDateTime endOfDay = todayVn.atTime(LocalTime.MAX);
     Long total = orderRepository.sumTotalByStatusAndCreatedAtBetween(3, startOfDay, endOfDay);
     return total != null ? total : 0L;
   }
@@ -629,10 +610,12 @@ public class OrderService {
     return totalQty != null ? totalQty : 0L;
   }
 
-  // Tổng số lượng sản phẩm đã bán của orders có status = 3 tạo trong ngày
+  // Tổng số lượng sản phẩm đã bán của orders có status = 3 tạo trong ngày theo múi giờ Việt Nam
+  // (UTC+7)
   public long getTodaySoldQuantity() {
-    LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
-    LocalDateTime endOfDay = LocalDate.now().atTime(LocalTime.MAX);
+    LocalDate todayVn = LocalDate.now(VIETNAM_ZONE);
+    LocalDateTime startOfDay = todayVn.atStartOfDay();
+    LocalDateTime endOfDay = todayVn.atTime(LocalTime.MAX);
     Long totalQty = orderRepository.sumQuantityByStatusAndCreatedAtBetween(3, startOfDay, endOfDay);
     return totalQty != null ? totalQty : 0L;
   }
@@ -641,7 +624,7 @@ public class OrderService {
   // Khóa từng đơn hàng trước khi xóa để không xung đột với IPN MoMo vừa thanh toán thành công.
   @Scheduled(fixedRate = 30 * 60 * 1000)
   public void cleanupUnpaidOrders() {
-    LocalDateTime cutoff = LocalDateTime.now().minusMinutes(90);
+    LocalDateTime cutoff = LocalDateTime.now(VIETNAM_ZONE).minusMinutes(90);
     List<Order> expiredOrders = orderRepository.findByStatusAndCreatedAtBefore(-1, cutoff);
 
     for (Order candidate : expiredOrders) {

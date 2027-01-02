@@ -200,20 +200,34 @@ class OrderIntegrationTest {
             .andExpect(jsonPath("$.status").value(0))
             .andExpect(jsonPath("$.total").value(98000))
             .andExpect(jsonPath("$.items.length()").value(2))
-            .andExpect(jsonPath("$.items[0].productId").value(pen.getId()))
-            .andExpect(jsonPath("$.items[0].name").value("Bút gel xanh 0,5 mm"))
-            .andExpect(jsonPath("$.items[0].saleUnit").value("cây"))
-            .andExpect(jsonPath("$.items[0].specification").value("1 bút bấm, mực xanh"))
-            .andExpect(jsonPath("$.items[0].price").value(10000))
-            .andExpect(jsonPath("$.items[0].discount").value(1000))
-            .andExpect(jsonPath("$.items[0].quantity").value(2))
-            .andExpect(jsonPath("$.items[1].productId").value(paperA4.getId()))
-            .andExpect(jsonPath("$.items[1].name").value("Giấy in A4 80 gsm"))
-            .andExpect(jsonPath("$.items[1].saleUnit").value("ram"))
-            .andExpect(jsonPath("$.items[1].specification").value("A4, 80 g/m², 500 tờ/ram"))
-            .andExpect(jsonPath("$.items[1].price").value(80000))
-            .andExpect(jsonPath("$.items[1].discount").value(0))
-            .andExpect(jsonPath("$.items[1].quantity").value(1))
+            .andExpect(
+                jsonPath("$.items[?(@.productId=='" + pen.getId() + "')].name")
+                    .value("Bút gel xanh 0,5 mm"))
+            .andExpect(
+                jsonPath("$.items[?(@.productId=='" + pen.getId() + "')].saleUnit").value("cây"))
+            .andExpect(
+                jsonPath("$.items[?(@.productId=='" + pen.getId() + "')].specification")
+                    .value("1 bút bấm, mực xanh"))
+            .andExpect(
+                jsonPath("$.items[?(@.productId=='" + pen.getId() + "')].price").value(10000))
+            .andExpect(
+                jsonPath("$.items[?(@.productId=='" + pen.getId() + "')].discount").value(1000))
+            .andExpect(jsonPath("$.items[?(@.productId=='" + pen.getId() + "')].quantity").value(2))
+            .andExpect(
+                jsonPath("$.items[?(@.productId=='" + paperA4.getId() + "')].name")
+                    .value("Giấy in A4 80 gsm"))
+            .andExpect(
+                jsonPath("$.items[?(@.productId=='" + paperA4.getId() + "')].saleUnit")
+                    .value("ram"))
+            .andExpect(
+                jsonPath("$.items[?(@.productId=='" + paperA4.getId() + "')].specification")
+                    .value("A4, 80 g/m², 500 tờ/ram"))
+            .andExpect(
+                jsonPath("$.items[?(@.productId=='" + paperA4.getId() + "')].price").value(80000))
+            .andExpect(
+                jsonPath("$.items[?(@.productId=='" + paperA4.getId() + "')].discount").value(0))
+            .andExpect(
+                jsonPath("$.items[?(@.productId=='" + paperA4.getId() + "')].quantity").value(1))
             .andReturn();
 
     JsonNode createdJson = mapper.readTree(createResult.getResponse().getContentAsString());
@@ -236,11 +250,15 @@ class OrderIntegrationTest {
         .perform(get("/api/order/{id}", orderId).header("Authorization", customerBearer))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.total").value(98000))
-        .andExpect(jsonPath("$.items[0].name").value("Bút gel xanh 0,5 mm"))
-        .andExpect(jsonPath("$.items[0].saleUnit").value("cây"))
-        .andExpect(jsonPath("$.items[0].specification").value("1 bút bấm, mực xanh"))
-        .andExpect(jsonPath("$.items[0].price").value(10000))
-        .andExpect(jsonPath("$.items[0].discount").value(1000));
+        .andExpect(
+            jsonPath("$.items[?(@.productId=='" + pen.getId() + "')].name")
+                .value("Bút gel xanh 0,5 mm"))
+        .andExpect(jsonPath("$.items[?(@.productId=='" + pen.getId() + "')].saleUnit").value("cây"))
+        .andExpect(
+            jsonPath("$.items[?(@.productId=='" + pen.getId() + "')].specification")
+                .value("1 bút bấm, mực xanh"))
+        .andExpect(jsonPath("$.items[?(@.productId=='" + pen.getId() + "')].price").value(10000))
+        .andExpect(jsonPath("$.items[?(@.productId=='" + pen.getId() + "')].discount").value(1000));
 
     // Chuyển trạng thái tuần tự 0 -> 1 -> 2 -> 3 (Giao thành công) theo máy trạng thái T09
     for (int nextStatus : new int[] {1, 2, 3}) {
@@ -480,5 +498,32 @@ class OrderIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.orders").isArray())
         .andExpect(jsonPath("$.total").value(2));
+
+    // Tìm theo họ tên người nhận
+    mockMvc
+        .perform(
+            get("/api/order")
+                .header("Authorization", adminBearer)
+                .param("q", "B")
+                .param("status", "0"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.orders[0].orderCode").value("A2"));
+
+    // Tìm theo số điện thoại người nhận
+    mockMvc
+        .perform(get("/api/order").header("Authorization", adminBearer).param("q", "090111"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.orders[0].orderCode").value("A1"));
+
+    // Chặn khoảng ngày không hợp lệ (start > end) -> HTTP 400
+    mockMvc
+        .perform(
+            get("/api/order")
+                .header("Authorization", adminBearer)
+                .param("start", "2027-01-10")
+                .param("end", "2027-01-01"))
+        .andExpect(status().isBadRequest());
   }
 }

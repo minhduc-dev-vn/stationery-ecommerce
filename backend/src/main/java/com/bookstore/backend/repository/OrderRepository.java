@@ -51,6 +51,26 @@ public interface OrderRepository extends JpaRepository<Order, String> {
       String orderCode, Integer status, LocalDateTime start, LocalDateTime end, Pageable pageable);
 
   @Query(
+      """
+      SELECT o FROM Order o
+      WHERE (:status IS NULL OR o.status = :status)
+        AND (:start IS NULL OR o.createdAt >= :start)
+        AND (:end IS NULL OR o.createdAt <= :end)
+        AND (
+          :q IS NULL OR :q = ''
+          OR LOWER(o.orderCode) LIKE LOWER(CONCAT('%', :q, '%'))
+          OR LOWER(o.fullname) LIKE LOWER(CONCAT('%', :q, '%'))
+          OR LOWER(o.phone) LIKE LOWER(CONCAT('%', :q, '%'))
+        )
+      """)
+  Page<Order> findAdminOrders(
+      @Param("q") String q,
+      @Param("status") Integer status,
+      @Param("start") LocalDateTime start,
+      @Param("end") LocalDateTime end,
+      Pageable pageable);
+
+  @Query(
       "SELECT o.status AS status, COUNT(o) AS total "
           + "FROM Order o "
           + "WHERE o.status IN :statuses "

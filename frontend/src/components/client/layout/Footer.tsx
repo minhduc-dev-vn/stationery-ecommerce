@@ -91,31 +91,31 @@ function Footer() {
 
           <div className="lg:mx-auto text-left space-y-3">
             <h5 className="relative font-bold text-black uppercase text-sm">
-              Hỗ trợ
+              Hỗ trợ khách hàng
             </h5>
             <ul className="text-[0.9rem] space-y-3">
               <li>
                 <Link
-                  to="/"
+                  to="/order"
                   className="text-gray-500 font-medium hover:text-black"
                 >
-                  Chính sách đổi - trả - hoàn tiền
+                  Theo dõi đơn hàng
                 </Link>
               </li>
               <li>
                 <Link
-                  to="/"
+                  to="/address"
                   className="text-gray-500 font-medium hover:text-black"
                 >
-                  Chính sách bảo mật tài khoản
+                  Sổ địa chỉ giao hàng
                 </Link>
               </li>
               <li>
                 <Link
-                  to="/"
+                  to="/account"
                   className="text-gray-500 font-medium hover:text-black"
                 >
-                  Chính sách vận chuyển
+                  Thông tin tài khoản
                 </Link>
               </li>
             </ul>

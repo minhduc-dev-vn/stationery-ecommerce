@@ -216,4 +216,34 @@ class OrderService_GetOrderTest {
 
     assertEquals(0L, orderService.getTodaySoldQuantity());
   }
+
+  @Test
+  void testGetAllOrders_RejectsStartAfterEnd() {
+    java.time.LocalDate start = java.time.LocalDate.of(2027, 1, 10);
+    java.time.LocalDate end = java.time.LocalDate.of(2027, 1, 5);
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> orderService.getAllOrders(1, 12, null, null, start, end));
+  }
+
+  @Test
+  void testGetAllOrders_TrimsKeywordAndDelegatesToFindAdminOrders() {
+    Page<Order> page = new PageImpl<>(List.of(order));
+    when(orderRepository.findAdminOrders(
+            eq("0912345678"), eq(0), any(), any(), any(Pageable.class)))
+        .thenReturn(page);
+
+    Page<OrderDTO> result =
+        orderService.getAllOrders(
+            1,
+            12,
+            "  0912345678  ",
+            0,
+            java.time.LocalDate.of(2027, 1, 1),
+            java.time.LocalDate.of(2027, 1, 31));
+
+    assertEquals(1, result.getTotalElements());
+    assertEquals("ABC123", result.getContent().get(0).getOrderCode());
+  }
 }
