@@ -8,7 +8,7 @@ Website thương mại điện tử bán văn phòng phẩm **Góc Bút** (đồ
 
 - **Frontend:** React, TypeScript, Vite, Tailwind CSS, Axios, SWR.
 - **Backend:** Java 17, Spring Boot, Spring Data JPA, Hibernate, Spring Security (Bearer JWT stateless).
-- **Cơ sở dữ liệu:** MySQL 8 (`stationery_dev`, 11 bảng chuẩn T03).
+- **Cơ sở dữ liệu:** MySQL 8 (`stationery_dev`, 13 bảng: 11 bảng chuẩn T03 + 2 bảng voucher `vouchers`, `voucher_usages` từ T14.1).
 - **Kiểm thử & Môi trường:** JUnit 5, Mockito, H2, Docker, Docker Compose, GitHub Actions CI.
 
 ---
@@ -16,13 +16,14 @@ Website thương mại điện tử bán văn phòng phẩm **Góc Bút** (đồ
 ## 2. Chức năng chính
 
 - **Khách hàng (`http://localhost:5174`):**
-  - Trang chủ, danh mục (`/products/:slug`), khuyến mãi (`/sale`), tìm kiếm/lọc giá/sắp xếp, chi tiết sản phẩm (`/product/:slug`) hiển thị thương hiệu, đơn vị bán (`cây`, `quyển`, `ram`, `hộp`...), quy cách, giá gốc, giảm giá VNĐ, giá thực bán và trạng thái tồn kho.
+  - Trang chủ, danh mục (`/products/:slug`), khuyến mãi (`/sale`), mã giảm giá (`/vouchers`), tìm kiếm/lọc giá/sắp xếp, chi tiết sản phẩm (`/product/:slug`) hiển thị thương hiệu, đơn vị bán (`cây`, `quyển`, `ram`, `hộp`...), quy cách, giá gốc, giảm giá VNĐ, giá thực bán và trạng thái tồn kho.
+  - Các trang thông tin & chính sách cửa hàng (`/about`, `/contact`, `/faq`, `/shipping-policy`, `/return-policy`, `/payment-policy`, `/privacy-policy`).
   - Đăng ký, đăng nhập, quản lý hồ sơ & đổi mật khẩu (`/account`), sổ địa chỉ (`/address`).
-  - Giỏ hàng (`/cart`, giới hạn 1–15 đơn vị/mặt hàng, kiểm soát tồn kho), đặt hàng COD hoặc MoMo (`/checkout`), lịch sử & chi tiết đơn (`/order`, `/order/:code`), tự hủy đơn COD đang chờ xác nhận.
+  - Giỏ hàng (`/cart`, giới hạn 1–15 đơn vị/mặt hàng, kiểm soát tồn kho), đặt hàng COD hoặc MoMo có hỗ trợ áp dụng mã giảm giá (`/checkout`), lịch sử & chi tiết đơn (`/order`, `/order/:code`), tự hủy đơn COD đang chờ xác nhận (tự hoàn kho và hoàn lượt voucher).
 - **Quản trị & Nhân viên (`http://localhost:5174/admin/login`):**
   - Phân quyền 4 vai trò (`0 = ADMIN`, `1 = SALES_STAFF`, `2 = WAREHOUSE_STAFF`, `3 = CUSTOMER`) trên cả API và giao diện.
-  - Dashboard thống kê doanh thu, sản lượng bán (đơn `status = 3`), trạng thái đơn hàng và Top sản phẩm bán chạy.
-  - Quản lý danh mục, thương hiệu, sản phẩm & hình ảnh, tồn kho (`/admin/inventory`), đơn hàng (`/admin/orders` hỗ trợ tìm theo mã đơn/họ tên/SĐT, lọc trạng thái và khoảng ngày), giao dịch thanh toán (`/admin/payments`), tài khoản khách hàng và nhân viên.
+  - Dashboard thống kê doanh thu (sau giảm voucher), sản lượng bán (đơn `status = 3`), trạng thái đơn hàng và Top sản phẩm bán chạy.
+  - Quản lý danh mục, thương hiệu, sản phẩm & hình ảnh, tồn kho (`/admin/inventory`), mã giảm giá (`/admin/vouchers`, chỉ `ADMIN`), đơn hàng (`/admin/orders` hỗ trợ tìm theo mã đơn/họ tên/SĐT, lọc trạng thái và khoảng ngày), giao dịch thanh toán (`/admin/payments`), tài khoản khách hàng và nhân viên.
 
 ---
 
@@ -55,7 +56,18 @@ cd stationery-ecommerce
 ```sh
 docker compose --env-file .env.t03 -f compose.t03.yml up -d --wait
 ```
-Lần khởi tạo đầu tiên tự nạp schema 11 bảng (`db/t03/01-schema.sql`) và dữ liệu mẫu (`db/t03/02-seed.sql`: 4 danh mục, 3 thương hiệu, 12 sản phẩm kèm 12 ảnh WebP tại `uploads/products/`, 4 tài khoản demo).
+Lần khởi tạo đầu tiên trên volume mới tự nạp schema 11 bảng (`db/t03/01-schema.sql`), dữ liệu gốc (`db/t03/02-seed.sql`: 4 danh mục, 3 thương hiệu, 12 sản phẩm, 4 tài khoản demo) và migration T14.1 (`db/migrations/T14.1-vouchers.sql`, nâng lên 13 bảng).
+
+#### Nâng cấp database cũ (nếu đã có volume T03/T13) & nạp dữ liệu demo tùy chọn
+```powershell
+# 1. Nâng cấp schema lên 13 bảng (idempotent, bảo toàn dữ liệu T03/T13 cũ):
+Get-Content -Raw -Encoding UTF8 db/migrations/T14.1-vouchers.sql | docker compose --env-file .env.t03 -f compose.t03.yml exec -T mysql-stationery mysql -uroot -p<T03_MYSQL_ROOT_PASSWORD> --default-character-set=utf8mb4 stationery_dev
+
+# 2. (Tùy chọn) Nạp dữ liệu demo T13 (16 SP mới, 10 khách, 40 đơn COD) và T14.1 (6 voucher mẫu):
+foreach ($file in @("db/demo/01-products.sql", "db/demo/02-customers.sql", "db/demo/03-orders.sql", "db/demo/04-vouchers.sql")) {
+  Get-Content -Raw -Encoding UTF8 $file | docker compose --env-file .env.t03 -f compose.t03.yml exec -T mysql-stationery mysql -ustationery -p<T03_MYSQL_PASSWORD> --default-character-set=utf8mb4 stationery_dev
+}
+```
 
 ### Bước 4: Khởi động Backend (`8081`) và Frontend (`5174`)
 ```sh
@@ -142,5 +154,5 @@ docker compose --env-file .env.t03 --env-file .env -f compose.stationery.yml sta
 
 ## 9. Tài liệu tham chiếu
 
-- Kiến trúc & các mốc triển khai Góc Bút: [docs/T02.md](docs/T02.md), [docs/T03.md](docs/T03.md), [docs/T03.5.md](docs/T03.5.md), [docs/T04.md](docs/T04.md), [docs/T05.1.md](docs/T05.1.md), [docs/T05.2.md](docs/T05.2.md), [docs/T06.1.md](docs/T06.1.md), [docs/T06.2.md](docs/T06.2.md), [docs/T06.3.md](docs/T06.3.md), [docs/T07-T12.md](docs/T07-T12.md).
+- Kiến trúc & các mốc triển khai Góc Bút: [docs/T02.md](docs/T02.md), [docs/T03.md](docs/T03.md), [docs/T03.5.md](docs/T03.5.md), [docs/T04.md](docs/T04.md), [docs/T05.1.md](docs/T05.1.md), [docs/T05.2.md](docs/T05.2.md), [docs/T06.1.md](docs/T06.1.md), [docs/T06.2.md](docs/T06.2.md), [docs/T06.3.md](docs/T06.3.md), [docs/T07-T12.md](docs/T07-T12.md), [docs/T13.md](docs/T13.md), [docs/T14.1.md](docs/T14.1.md).
 - Bản sách gốc Fahasa (T01 — đối chiếu hồi quy, `docker-compose.yml`, `db/db.sql`): [docs/legacy/README_FAHASA_ORIGINAL.md](docs/legacy/README_FAHASA_ORIGINAL.md).
