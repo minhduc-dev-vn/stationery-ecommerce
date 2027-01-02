@@ -122,7 +122,7 @@ function Product() {
               {isAdmin
                 ? "Quản lý danh mục sản phẩm, quy cách, đơn vị bán, giá bán, tồn kho và hình ảnh Góc Bút."
                 : isWarehouseStaff
-                ? "Chế độ xem danh sách sản phẩm và số lượng tồn kho (nhân viên kho chỉ có quyền cập nhật tồn kho chuyên biệt tại T06.3)."
+                ? "Chế độ xem danh sách sản phẩm và số lượng tồn kho (cập nhật tồn kho tại mục Quản lý tồn kho)."
                 : "Chế độ xem danh sách sản phẩm văn phòng phẩm phục vụ tư vấn và xử lý đơn hàng."}
             </p>
           </div>

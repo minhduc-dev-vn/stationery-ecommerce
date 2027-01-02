@@ -55,6 +55,11 @@ public interface ProductRepository extends JpaRepository<Product, String> {
         AND (:categoryId IS NULL OR :categoryId = '' OR p.category.id = :categoryId)
         AND (:brandId IS NULL OR :brandId = '' OR p.brand.id = :brandId)
         AND (
+          :stockStatus IS NULL OR :stockStatus = ''
+          OR (:stockStatus = 'in_stock' AND p.stock > 0)
+          OR (:stockStatus = 'out_of_stock' AND p.stock = 0)
+        )
+        AND (
           :q IS NULL OR :q = ''
           OR LOWER(p.name) LIKE LOWER(CONCAT('%', :q, '%'))
           OR LOWER(p.brand.name) LIKE LOWER(CONCAT('%', :q, '%'))
@@ -67,6 +72,7 @@ public interface ProductRepository extends JpaRepository<Product, String> {
       @Param("status") Integer status,
       @Param("categoryId") String categoryId,
       @Param("brandId") String brandId,
+      @Param("stockStatus") String stockStatus,
       Pageable pageable);
 
   @Query(

@@ -224,7 +224,7 @@ class ProductService_GetTest {
   void testGetAllProducts_WithCategoryAndBrandFilters() {
     Page<Product> page = new PageImpl<>(List.of(sampleProduct));
     when(productRepository.findAdminProducts(
-            eq("bút"), eq(1), eq("cat1"), eq("br1"), any(Pageable.class)))
+            eq("bút"), eq(1), eq("cat1"), eq("br1"), isNull(), any(Pageable.class)))
         .thenReturn(page);
     when(orderDetailRepository.findTotalSoldByProduct("prod1")).thenReturn(12L);
 
@@ -232,6 +232,27 @@ class ProductService_GetTest {
 
     assertEquals(1, result.getTotalElements());
     assertEquals("prod1", result.getContent().get(0).getId());
+  }
+
+  @Test
+  void testGetAllProducts_WithStockStatusFilter() {
+    Page<Product> page = new PageImpl<>(List.of(sampleProduct));
+    when(productRepository.findAdminProducts(
+            isNull(), isNull(), isNull(), isNull(), eq("out_of_stock"), any(Pageable.class)))
+        .thenReturn(page);
+    when(orderDetailRepository.findTotalSoldByProduct("prod1")).thenReturn(0L);
+
+    Page<ProductDTO> result =
+        productService.getAllProducts(1, 12, null, null, null, null, "out_of_stock");
+
+    assertEquals(1, result.getTotalElements());
+  }
+
+  @Test
+  void testGetAllProducts_InvalidStockStatusFilter_Throws() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> productService.getAllProducts(1, 12, null, null, null, null, "invalid"));
   }
 
   @Test

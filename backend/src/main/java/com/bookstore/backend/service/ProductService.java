@@ -68,6 +68,7 @@ public class ProductService {
   private static final int MAX_SLUG_LENGTH = 255;
   private static final int MAX_SPECIFICATION_LENGTH = 255;
   private static final int MAX_ADMIN_LIMIT = 100;
+  public static final int MAX_STOCK = 1_000_000;
   private static final DateTimeFormatter DATE_TIME_FORMATTER =
       DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
   private static final Comparator<ProductImage> IMAGE_COMPARATOR =
@@ -246,7 +247,7 @@ public class ProductService {
     return raw.trim().replaceAll("\\s+", " ");
   }
 
-  private void validateProductFields(Product product) {
+  private void validateProductFields(Product product, boolean requireStock) {
     if (product == null) {
       throw new IllegalArgumentException("Thông tin sản phẩm không hợp lệ");
     }
@@ -301,8 +302,20 @@ public class ProductService {
       throw new IllegalArgumentException("Số tiền giảm không được lớn hơn giá bán");
     }
 
-    if (product.getStock() == null || product.getStock() < 0) {
-      throw new IllegalArgumentException("Số lượng hiện có phải lớn hơn hoặc bằng 0");
+    if (requireStock) {
+      if (product.getStock() == null || product.getStock() < 0) {
+        throw new IllegalArgumentException("Số lượng hiện có phải lớn hơn hoặc bằng 0");
+      }
+      if (product.getStock() > MAX_STOCK) {
+        throw new IllegalArgumentException("Số lượng tồn kho không được vượt quá 1.000.000");
+      }
+    } else if (product.getStock() != null) {
+      if (product.getStock() < 0) {
+        throw new IllegalArgumentException("Số lượng hiện có phải lớn hơn hoặc bằng 0");
+      }
+      if (product.getStock() > MAX_STOCK) {
+        throw new IllegalArgumentException("Số lượng tồn kho không được vượt quá 1.000.000");
+      }
     }
 
     if (product.getStatus() != null && product.getStatus() != 0 && product.getStatus() != 1) {
@@ -652,14 +665,35 @@ public class ProductService {
     return productPage.map(this::convertToDTO);
   }
 
-  // Lấy tất cả sản phẩm cho quản trị kèm lọc theo danh mục và thương hiệu
+  // Lấy tất cả sản phẩm cho quản trị kèm lọc theo danh mục và thương hiệu (giữ tương thích 6 tham
+  // số)
   public Page<ProductDTO> getAllProducts(
       int page, int limit, String q, Integer status, String categoryId, String brandId) {
+    return getAllProducts(page, limit, q, status, categoryId, brandId, null);
+  }
+
+  // Lấy tất cả sản phẩm cho quản trị kèm lọc danh mục, thương hiệu và tình trạng tồn kho
+  public Page<ProductDTO> getAllProducts(
+      int page,
+      int limit,
+      String q,
+      Integer status,
+      String categoryId,
+      String brandId,
+      String stockStatus) {
     String cleanCategoryId =
         (categoryId != null && !categoryId.isBlank()) ? categoryId.trim() : null;
     String cleanBrandId = (brandId != null && !brandId.isBlank()) ? brandId.trim() : null;
+    String cleanStockStatus =
+        (stockStatus != null && !stockStatus.isBlank()) ? stockStatus.trim().toLowerCase() : null;
 
-    if (cleanCategoryId == null && cleanBrandId == null) {
+    if (cleanStockStatus != null
+        && !"in_stock".equals(cleanStockStatus)
+        && !"out_of_stock".equals(cleanStockStatus)) {
+      throw new IllegalArgumentException("Bộ lọc tình trạng tồn kho không hợp lệ");
+    }
+
+    if (cleanCategoryId == null && cleanBrandId == null && cleanStockStatus == null) {
       return getAllProducts(page, limit, q, status);
     }
 
@@ -673,7 +707,7 @@ public class ProductService {
 
     Page<Product> productPage =
         productRepository.findAdminProducts(
-            keyword, status, cleanCategoryId, cleanBrandId, pageable);
+            keyword, status, cleanCategoryId, cleanBrandId, cleanStockStatus, pageable);
     return productPage.map(this::convertToDTO);
   }
 
@@ -776,7 +810,7 @@ public class ProductService {
   // Tạo sản phẩm mới
   @Transactional
   public ProductDetailDTO createProduct(Product product, List<MultipartFile> files) {
-    validateProductFields(product);
+    validateProductFields(product, true);
 
     if (files == null || files.isEmpty()) {
       throw new IllegalArgumentException("Sản phẩm phải có ít nhất một hình ảnh");
@@ -845,7 +879,7 @@ public class ProductService {
             .findById(id)
             .orElseThrow(() -> new EntityNotFoundException("Sản phẩm không tìm thấy"));
 
-    validateProductFields(updatedProductData);
+    validateProductFields(updatedProductData, false);
 
     String normalizedName = normalizeSingleLine(updatedProductData.getName());
     String newSlug = SlugUtil.toSlug(normalizedName);
@@ -944,7 +978,9 @@ public class ProductService {
     existingProduct.setPrice(updatedProductData.getPrice());
     existingProduct.setDiscount(
         updatedProductData.getDiscount() != null ? updatedProductData.getDiscount() : 0L);
-    existingProduct.setStock(updatedProductData.getStock());
+    // Bảo toàn tồn kho hiện tại trong DB: không ghi đè stock qua PUT /api/product/{id} để tránh
+    // làm mất số tồn kho vừa được nhân viên kho (PATCH /api/product/stock/{id}) hoặc đơn hàng cập
+    // nhật
     existingProduct.setStatus(targetStatus);
     existingProduct.setCategory(targetCategory);
     existingProduct.setBrand(targetBrand);
@@ -970,10 +1006,13 @@ public class ProductService {
     if (stock == null || stock < 0) {
       throw new IllegalArgumentException("Số lượng tồn kho phải lớn hơn hoặc bằng 0");
     }
+    if (stock > MAX_STOCK) {
+      throw new IllegalArgumentException("Số lượng tồn kho không được vượt quá 1.000.000");
+    }
 
     Product product =
         productRepository
-            .findById(id)
+            .findByIdForUpdate(id)
             .orElseThrow(() -> new EntityNotFoundException("Sản phẩm không tìm thấy"));
 
     product.setStock(stock);

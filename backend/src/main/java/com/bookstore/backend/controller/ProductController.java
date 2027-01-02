@@ -30,12 +30,16 @@ public class ProductController {
       @RequestParam(required = false) String q,
       @RequestParam(required = false) Integer status,
       @RequestParam(required = false) String categoryId,
-      @RequestParam(required = false) String brandId) {
-    boolean hasCategoryOrBrand =
-        (categoryId != null && !categoryId.isBlank()) || (brandId != null && !brandId.isBlank());
+      @RequestParam(required = false) String brandId,
+      @RequestParam(required = false) String stockStatus) {
+    boolean hasExtendedFilters =
+        (categoryId != null && !categoryId.isBlank())
+            || (brandId != null && !brandId.isBlank())
+            || (stockStatus != null && !stockStatus.isBlank());
     Page<ProductDTO> productPage =
-        hasCategoryOrBrand
-            ? productService.getAllProducts(page, limit, q, status, categoryId, brandId)
+        hasExtendedFilters
+            ? productService.getAllProducts(
+                page, limit, q, status, categoryId, brandId, stockStatus)
             : productService.getAllProducts(page, limit, q, status);
 
     return ResponseEntity.ok(

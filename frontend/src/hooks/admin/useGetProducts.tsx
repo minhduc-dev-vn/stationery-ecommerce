@@ -18,6 +18,7 @@ export default function useGetProducts() {
   const status = searchParams.get("status");
   const categoryId = searchParams.get("categoryId");
   const brandId = searchParams.get("brandId");
+  const stockStatus = searchParams.get("stockStatus");
 
   const query = new URLSearchParams();
   if (page) query.set("page", page.toString());
@@ -26,6 +27,7 @@ export default function useGetProducts() {
   if (status) query.set("status", status);
   if (categoryId) query.set("categoryId", categoryId);
   if (brandId) query.set("brandId", brandId);
+  if (stockStatus) query.set("stockStatus", stockStatus);
 
   const url = `/api/product?${query.toString()}`;
 

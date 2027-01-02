@@ -321,7 +321,27 @@ class ProductService_UpdateTest {
 
     assertEquals("hộp", result.getSaleUnit());
     assertEquals("12 bút bấm, mực đen", result.getSpecification());
-    assertEquals(5, result.getStock());
+    // T06.3: updateProduct bảo toàn tồn kho hiện tại trong DB (0), không ghi đè từ form sửa sản
+    // phẩm
+    assertEquals(0, result.getStock());
+  }
+
+  @Test
+  void testUpdateProduct_PreservesLatestDatabaseStock_DoesNotOverwrite() {
+    existingProduct.setStock(78);
+    updatedProduct.setStock(80);
+
+    when(productRepository.findById("prod1")).thenReturn(Optional.of(existingProduct));
+    when(productRepository.findByName("Bút gel mới")).thenReturn(Optional.empty());
+    when(productRepository.findBySlug("but-gel-moi")).thenReturn(Optional.empty());
+    when(categoryRepository.findById("cat1")).thenReturn(Optional.of(activeCategory));
+    when(brandRepository.findById("br1")).thenReturn(Optional.of(brand));
+    when(productRepository.save(any())).thenReturn(existingProduct);
+    when(productImageRepository.findByProduct(existingProduct)).thenReturn(List.of());
+
+    ProductDetailDTO result = productService.updateProduct("prod1", updatedProduct, null);
+
+    assertEquals(78, result.getStock());
   }
 
   @Test

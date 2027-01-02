@@ -18,7 +18,6 @@ import {
   MAX_PRODUCT_NAME_LENGTH,
   MAX_PRODUCT_PRICE,
   MAX_PRODUCT_SPEC_LENGTH,
-  MAX_PRODUCT_STOCK,
   resolveProductImageUrl,
   validateImageFileClient,
 } from "../../../utils/productUtils";
@@ -33,7 +32,6 @@ interface FormErrors {
   specification?: string;
   price?: string;
   discount?: string;
-  stock?: string;
   description?: string;
   status?: string;
   images?: string;
@@ -52,7 +50,6 @@ const mapProductToFormData = (p: Product) => ({
   specification: p.specification ?? "",
   price: String(p.price ?? 0),
   discount: String(p.discount ?? 0),
-  stock: String(p.stock ?? 0),
   description: p.description ?? "",
   status: String(p.status ?? 1),
 });
@@ -82,7 +79,6 @@ function EditProduct() {
     specification: "",
     price: "",
     discount: "0",
-    stock: "0",
     description: "",
     status: "1",
   });
@@ -269,13 +265,6 @@ function EditProduct() {
       nextErrors.discount = "Số tiền giảm không được lớn hơn giá bán gốc.";
     }
 
-    const parsedStock = parseStrictInteger(data.stock);
-    if (parsedStock === null || parsedStock < 0) {
-      nextErrors.stock = "Tồn kho phải là số nguyên không âm.";
-    } else if (parsedStock > MAX_PRODUCT_STOCK) {
-      nextErrors.stock = `Tồn kho không được vượt quá ${MAX_PRODUCT_STOCK.toLocaleString("vi-VN")}.`;
-    }
-
     if (!normalizedDesc) {
       nextErrors.description = "Vui lòng nhập mô tả sản phẩm.";
     }
@@ -316,6 +305,7 @@ function EditProduct() {
     }
 
     const formData = new FormData();
+    // Không gửi trường stock qua PUT /api/product/{id} để tránh ghi đè tồn kho mới từ kho/đơn hàng
     const payload = {
       name: normalizedName,
       category: { id: data.categoryId },
@@ -325,7 +315,6 @@ function EditProduct() {
       description: data.description.trim(),
       price: Number(data.price.trim()),
       discount: data.discount.trim() === "" ? 0 : Number(data.discount.trim()),
-      stock: Number(data.stock.trim()),
       status: nextStatus,
     };
 
@@ -681,25 +670,25 @@ function EditProduct() {
                 htmlFor="edit-product-stock"
                 className="text-[0.9rem] font-medium text-gray-700"
               >
-                Số lượng tồn kho <span className="text-red-500">*</span>
+                Tồn kho hiện tại (chỉ xem)
               </label>
               <input
                 id="edit-product-stock"
-                type="number"
-                min={0}
-                step={1}
-                name="stock"
-                value={data.stock}
-                onChange={handleChange}
-                className={`border p-[8px_12px] text-[0.9rem] w-full outline-none rounded-sm ${
-                  errors.stock
-                    ? "border-red-500"
-                    : "border-gray-300 focus:border-gray-500"
-                }`}
+                type="text"
+                readOnly
+                value={`${(product.stock ?? 0).toLocaleString("vi-VN")} ${product.saleUnit}`}
+                className="border border-gray-200 bg-gray-50 text-gray-700 font-semibold p-[8px_12px] text-[0.9rem] w-full outline-none rounded-sm cursor-not-allowed"
               />
-              {errors.stock && (
-                <p className="text-xs text-red-600">{errors.stock}</p>
-              )}
+              <p className="text-[11px] text-gray-500 leading-snug">
+                Tồn kho được bảo toàn khi lưu form này. Cập nhật tại{" "}
+                <Link
+                  to={`/admin/inventory?q=${encodeURIComponent(product.name)}`}
+                  className="text-[#C62028] font-semibold underline"
+                >
+                  Quản lý tồn kho
+                </Link>
+                .
+              </p>
             </div>
           </div>
 

@@ -17,6 +17,7 @@ import EditBrandPage from "./pages/admin/EditBrandPage";
 import ProductPage from "./pages/admin/ProductPage";
 import AddProductPage from "./pages/admin/AddProductPage";
 import EditProductPage from "./pages/admin/EditProductPage";
+import InventoryPage from "./pages/admin/InventoryPage";
 import AdminPage from "./pages/admin/AdminPage";
 import AddAdminPage from "./pages/admin/AddAdminPage";
 import EditAdminPage from "./pages/admin/EditAdminPage";
@@ -30,7 +31,6 @@ import OrderDetailAdminPage from "./pages/admin/OrderDetailAdminPage";
 import DashboardPage from "./pages/admin/DashboardPage";
 import OrderResultPage from "./pages/client/OrderResultPage";
 import PaymentPage from "./pages/admin/PaymentPage";
-import AdminModulePlaceholder from "./components/admin/AdminModulePlaceholder";
 import ClientModulePlaceholder from "./components/client/ClientModulePlaceholder";
 import { STAFF_ROLES, USER_ROLE } from "./utils/auth";
 
@@ -272,11 +272,7 @@ function LayoutRoute() {
             allowedRoles={[USER_ROLE.ADMIN, USER_ROLE.WAREHOUSE_STAFF]}
             redirectPath="/admin/login"
           >
-            <AdminModulePlaceholder
-              title="Quản lý & Cập nhật tồn kho"
-              description="Màn hình cập nhật số lượng tồn kho chuyên biệt (kết nối PATCH /api/product/stock/{id}) dành cho Quản trị viên và Nhân viên kho sẽ được hoàn thiện trong bước T06."
-              targetPhase="T06"
-            />
+            <InventoryPage />
           </PrivateRoute>
         }
       />

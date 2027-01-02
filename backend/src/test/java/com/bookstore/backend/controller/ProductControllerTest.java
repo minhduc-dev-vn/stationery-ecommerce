@@ -190,6 +190,18 @@ class ProductControllerTest {
   }
 
   @Test
+  @WithMockUser(roles = "WAREHOUSE_STAFF")
+  void updateStock_decimalValue_shouldReturn400() throws Exception {
+    mockMvc
+        .perform(
+            patch("/api/product/stock/{id}", "p1")
+                .with(csrf())
+                .contentType("application/json")
+                .content("{\"stock\":12.5}"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
   @WithMockUser
   void updateStatus_shouldReturnUpdatedStatus() throws Exception {
     Mockito.when(productService.updateProductStatus("p1", 0))

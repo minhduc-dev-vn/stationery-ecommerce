@@ -88,7 +88,8 @@ class ProductService_UpdateStatusTest {
 
   @Test
   void testUpdateProductStock_Success() {
-    when(productRepository.findById("prod1")).thenReturn(Optional.of(productActiveCategory));
+    when(productRepository.findByIdForUpdate("prod1"))
+        .thenReturn(Optional.of(productActiveCategory));
     when(productRepository.save(any(Product.class))).thenAnswer(inv -> inv.getArgument(0));
 
     Product updated = productService.updateProductStock("prod1", 45);
@@ -98,14 +99,32 @@ class ProductService_UpdateStatusTest {
   }
 
   @Test
+  void testUpdateProductStock_ZeroAllowed() {
+    when(productRepository.findByIdForUpdate("prod1"))
+        .thenReturn(Optional.of(productActiveCategory));
+    when(productRepository.save(any(Product.class))).thenAnswer(inv -> inv.getArgument(0));
+
+    Product updated = productService.updateProductStock("prod1", 0);
+
+    assertEquals(0, updated.getStock());
+  }
+
+  @Test
   void testUpdateProductStock_NegativeRejected() {
     assertThrows(
         IllegalArgumentException.class, () -> productService.updateProductStock("prod1", -1));
   }
 
   @Test
+  void testUpdateProductStock_ExceedsMaxRejected() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> productService.updateProductStock("prod1", ProductService.MAX_STOCK + 1));
+  }
+
+  @Test
   void testUpdateProductStock_NotFound() {
-    when(productRepository.findById("prod404")).thenReturn(Optional.empty());
+    when(productRepository.findByIdForUpdate("prod404")).thenReturn(Optional.empty());
 
     assertThrows(
         EntityNotFoundException.class, () -> productService.updateProductStock("prod404", 10));
