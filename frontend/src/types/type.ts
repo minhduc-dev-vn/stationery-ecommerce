@@ -38,18 +38,6 @@ export interface Category {
   status: number;
 }
 
-export interface Author {
-  id?: string;
-  fullname: string;
-  slug?: string;
-}
-
-export interface Publisher {
-  id?: string;
-  name: string;
-  slug?: string;
-}
-
 export interface Brand {
   id?: string;
   name: string;
@@ -78,33 +66,6 @@ export interface Product {
   category?: Category;
   totalSold?: number;
   images: ProductImage[];
-}
-
-export interface Book {
-  id: string;
-  images: ImageBook[];
-  title: string;
-  price: number;
-  discount: number;
-  description: string;
-  publicationDate: string;
-  numberOfPages: number;
-  weight: number;
-  width: number;
-  length: number;
-  thickness: number;
-  slug: string;
-  status: number;
-  stock: number;
-  category: Category;
-  author: Author;
-  publisher: Publisher;
-  totalSold?: number;
-}
-
-export interface ImageBook {
-  id: string;
-  image: string;
 }
 
 export interface Address {
