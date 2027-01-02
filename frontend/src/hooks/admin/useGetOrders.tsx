@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router-dom";
-import axios from "axios";
 import useSWR from "swr";
+import { adminFetcher } from "../../api/httpClient";
 import type { Order } from "../../types/type";
 
 interface ResponseType {
@@ -9,8 +9,6 @@ interface ResponseType {
   total: number;
   totalByStatus: { [status: number]: number };
 }
-
-const fetcher = (url: string) => axios.get(url).then((res) => res.data);
 
 export default function useGetOrders() {
   const [searchParams] = useSearchParams();
@@ -25,18 +23,16 @@ export default function useGetOrders() {
   const query = new URLSearchParams();
   if (page) query.set("page", page.toString());
   if (limit) query.set("limit", limit.toString());
-  if (q) query.set("q", q || "");
-  if (status) query.set("status", status.toString());
-  if (start) query.set("start", start.toString());
-  if (end) query.set("end", end.toString());
+  if (q) query.set("q", q);
+  if (status) query.set("status", status);
+  if (start) query.set("start", start);
+  if (end) query.set("end", end);
 
-  const url = `${
-    import.meta.env.VITE_BACKEND_URL
-  }/api/order?${query.toString()}`;
+  const url = `/api/order?${query.toString()}`;
 
   const { data, error, isLoading, mutate } = useSWR<ResponseType>(
     url,
-    fetcher,
+    adminFetcher,
     {
       shouldRetryOnError: false,
       revalidateOnFocus: false,

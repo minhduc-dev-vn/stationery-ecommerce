@@ -1,34 +1,82 @@
-import axios from "axios";
+import { useEffect, useState } from "react";
 import useSWR from "swr";
-import Cookies from "js-cookie";
+import {
+  adminApi,
+  clientApi,
+  type GocButRequestConfig,
+  isUnauthorizedError,
+} from "../api/httpClient";
 import type { User } from "../types/type";
+import {
+  AUTH_CHANGED_EVENT,
+  type AuthScope,
+  clearAuthToken,
+  getAuthToken,
+  notifySessionExpired,
+} from "../utils/auth";
 
-const fetcher =
-  (type: "admin" | "client") =>
-  async (url: string): Promise<User> => {
-    const token =
-      type === "admin"
-        ? Cookies.get("token-admin")
-        : Cookies.get("token-client");
+type AuthMeKey = readonly ["/api/auth/me", AuthScope, string];
 
-    const res = await axios.get(url, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
+const fetchCurrentUser = async ([, scope]: AuthMeKey): Promise<User> => {
+  const api = scope === "admin" ? adminApi : clientApi;
+  try {
+    const res = await api.get<User>("/api/auth/me", {
+      skipAuthErrorHandler: true,
+    } as GocButRequestConfig);
     return res.data;
-  };
+  } catch (error) {
+    if (isUnauthorizedError(error)) {
+      const hadToken = Boolean(getAuthToken(scope));
+      clearAuthToken(scope);
+      if (hadToken) {
+        notifySessionExpired(
+          scope,
+          "Phiên đăng nhập đã hết hạn hoặc tài khoản đã bị khóa. Vui lòng đăng nhập lại."
+        );
+      }
+    }
+    throw error;
+  }
+};
 
-export default function useGetCurrentUser(type: "admin" | "client") {
-  const url = `${import.meta.env.VITE_BACKEND_URL}/api/auth/me`;
+export default function useGetCurrentUser(type: AuthScope) {
+  const [token, setToken] = useState<string | null>(() => getAuthToken(type));
 
-  const { data, error, isLoading, mutate } = useSWR<User>(url, fetcher(type));
+  useEffect(() => {
+    const syncToken = () => {
+      setToken(getAuthToken(type));
+    };
+
+    syncToken();
+    window.addEventListener(AUTH_CHANGED_EVENT, syncToken);
+    window.addEventListener("storage", syncToken);
+    return () => {
+      window.removeEventListener(AUTH_CHANGED_EVENT, syncToken);
+      window.removeEventListener("storage", syncToken);
+    };
+  }, [type]);
+
+  const swrKey: AuthMeKey | null = token
+    ? ["/api/auth/me", type, token]
+    : null;
+
+  const { data, error, isLoading, isValidating, mutate } = useSWR<User>(
+    swrKey,
+    fetchCurrentUser,
+    {
+      shouldRetryOnError: false,
+      revalidateOnFocus: true,
+      revalidateOnReconnect: true,
+      dedupingInterval: 2000,
+    }
+  );
 
   return {
-    user: data,
-    isLoading,
-    error,
+    user: token ? data : undefined,
+    hasToken: Boolean(token),
+    isLoading: Boolean(token) && isLoading,
+    isValidating: Boolean(token) && isValidating,
+    error: token ? error : undefined,
     mutate,
   };
 }

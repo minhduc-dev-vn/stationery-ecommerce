@@ -1,6 +1,5 @@
 import { memo, useEffect, useState } from "react";
-import { matchPath, useLocation, useNavigate } from "react-router-dom";
-import Suggestion from "../../Suggestion";
+import { useNavigate } from "react-router-dom";
 
 type Props = {
   onToggleSearch: () => void;
@@ -9,42 +8,20 @@ type Props = {
 
 function SearchMobile({ onToggleSearch, searchOpen }: Props) {
   const navigate = useNavigate();
-  const location = useLocation();
-  const [search, setSearch] = useState<string>("");
-  const [focused, setFocused] = useState<boolean>(false);
+  const [search, setSearch] = useState("");
 
   const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const query = search.trim();
     if (!query) return;
 
-    const isBooksPage =
-      location.pathname === "/books/all" ||
-      location.pathname === "/sale" ||
-      matchPath("/books/:slug", location.pathname) !== null;
-
-    let target = "";
-
-    if (location.pathname === "/sale") {
-      target = `/sale?q=${encodeURIComponent(query)}`;
-    } else if (isBooksPage) {
-      target = `${location.pathname}?q=${encodeURIComponent(query)}`;
-    } else {
-      target = `/books/all?q=${encodeURIComponent(query)}`;
-    }
-
-    navigate(target);
+    navigate(`/products/all?q=${encodeURIComponent(query)}`);
     setSearch("");
     onToggleSearch();
   };
 
   useEffect(() => {
-    if (searchOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-
+    document.body.style.overflow = searchOpen ? "hidden" : "";
     return () => {
       document.body.style.overflow = "";
     };
@@ -59,27 +36,25 @@ function SearchMobile({ onToggleSearch, searchOpen }: Props) {
       }`}
     >
       <div className="relative">
-        <div className="flex items-center px-[15px] py-4">
+        <div className="flex items-center px-[15px] py-4 gap-3">
           <form onSubmit={handleSearch} className="w-full">
             <input
               type="text"
-              required
-              placeholder="Tìm kiếm..."
+              placeholder="Tìm văn phòng phẩm..."
               maxLength={50}
               autoComplete="off"
               className="w-full rounded outline-none text-[0.9rem]"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              onFocus={() => setFocused(true)}
-              onBlur={() => {
-                setTimeout(() => {
-                  setFocused(false);
-                }, 200);
-              }}
             />
           </form>
 
-          <button onClick={onToggleSearch}>
+          <button
+            type="button"
+            aria-label="Đóng tìm kiếm"
+            onClick={onToggleSearch}
+            className="cursor-pointer p-1"
+          >
             <svg
               xmlns="http://www.w3.org/2000/svg"
               fill="none"
@@ -87,7 +62,7 @@ function SearchMobile({ onToggleSearch, searchOpen }: Props) {
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="lucide lucide-x-icon lucide-x w-3"
+              className="w-4 h-4"
               viewBox="5 5 14 14"
             >
               <path d="M18 6 6 18"></path>
@@ -95,12 +70,6 @@ function SearchMobile({ onToggleSearch, searchOpen }: Props) {
             </svg>
           </button>
         </div>
-
-        {focused && search && (
-          <div className="fixed left-1/2 translate-x-[-50%] z-12 w-full bg-white shadow-lg border-gray-300 border">
-            <Suggestion search={search} />
-          </div>
-        )}
       </div>
     </div>
   );

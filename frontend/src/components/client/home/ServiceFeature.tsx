@@ -7,7 +7,7 @@ function ServiceFeature() {
     },
     {
       img: "/assets/service2.png",
-      title: "100% sách có bản quyền",
+      title: "Văn phòng phẩm chính hãng",
     },
     {
       img: "/assets/service3.png",

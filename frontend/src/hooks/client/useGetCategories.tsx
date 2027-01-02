@@ -1,19 +1,15 @@
-import axios from "axios";
 import useSWR from "swr";
+import { publicFetcher } from "../../api/httpClient";
 import type { Category } from "../../types/type";
 
 interface ResponseType {
   categories: Category[];
 }
 
-const fetcher = (url: string) => axios.get(url).then((res) => res.data);
-
 export default function useGetCategories() {
-  const url = `${import.meta.env.VITE_BACKEND_URL}/api/category/active`;
-
   const { data, error, isLoading, mutate } = useSWR<ResponseType>(
-    url,
-    fetcher,
+    "/api/category/active",
+    publicFetcher,
     {
       shouldRetryOnError: false,
       revalidateOnFocus: false,

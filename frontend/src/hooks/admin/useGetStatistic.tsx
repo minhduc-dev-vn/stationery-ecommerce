@@ -1,5 +1,5 @@
-import axios from "axios";
 import useSWR from "swr";
+import { adminFetcher } from "../../api/httpClient";
 
 interface ResponseType {
   totalRevenue: number;
@@ -8,14 +8,15 @@ interface ResponseType {
   todaySoldQuantity: number;
 }
 
-const fetcher = (url: string) => axios.get(url).then((res) => res.data);
-
 export default function useGetStatistic() {
-  const url = `${import.meta.env.VITE_BACKEND_URL}/api/order/statistics`;
-  const { data, error, isLoading, mutate } = useSWR<ResponseType>(url, fetcher, {
-    shouldRetryOnError: false,
-    revalidateOnFocus: false,
-  });
+  const { data, error, isLoading, mutate } = useSWR<ResponseType>(
+    "/api/order/statistics",
+    adminFetcher,
+    {
+      shouldRetryOnError: false,
+      revalidateOnFocus: false,
+    }
+  );
 
   return {
     totalRevenue: data?.totalRevenue ?? 0,

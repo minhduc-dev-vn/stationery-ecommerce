@@ -1,61 +1,55 @@
 import { Link } from "react-router-dom";
-import Image from "../../Image";
+
 function Footer() {
   return (
     <footer className="bg-gray-50 border-t border-gray-200 px-[15px]">
       <div className="mx-auto w-full max-w-[1200px]">
         <div className="grid grid-cols-2 gap-8 md:grid-cols-4 py-8">
-          <div className="col-span-full lg:col-span-1  space-y-4">
-            <Link to={"/"}>
-              <Image
-                source={"/assets/logo.png"}
-                alt={"logo"}
-                className={"w-[100px]"}
-                loading="eager"
-              />
+          <div className="col-span-full lg:col-span-1 space-y-3">
+            <Link to="/" className="inline-block">
+              <span className="text-xl font-extrabold tracking-tight text-[#C62028]">
+                GÓC BÚT
+              </span>
             </Link>
-            <p className=" text-gray-500">
-              Fahasa nhận đặt hàng trực tuyến và giao hàng tận nơi, không hỗ trợ
-              đặt mua và nhận hàng trực tiếp trên toàn quốc.
+            <p className="text-sm text-gray-500">
+              Góc Bút — Cửa hàng văn phòng phẩm trực tuyến cung cấp bút viết,
+              sổ tay, giấy in và dụng cụ học tập, văn phòng.
             </p>
           </div>
 
-          <div className="lg:mx-auto text-left space-y-4">
-            <h5 className="relative font-bold text-black uppercase">
+          <div className="lg:mx-auto text-left space-y-3">
+            <h5 className="relative font-bold text-black uppercase text-sm">
               Các trang
             </h5>
-            <ul className="transition-all duration-500 text-[0.9rem] space-y-4">
+            <ul className="text-[0.9rem] space-y-3">
               <li>
                 <Link
                   to="/"
-                  className=" text-gray-500 font-medium text-[0.9rem] hover:text-black"
+                  className="text-gray-500 font-medium hover:text-black"
                 >
                   Trang chủ
                 </Link>
               </li>
-
               <li>
                 <Link
-                  to={"/books/all"}
-                  className=" text-gray-500 font-medium text-[0.9rem] hover:text-black"
+                  to="/products/all"
+                  className="text-gray-500 font-medium hover:text-black"
                 >
-                  Tất cả sách
+                  Tất cả sản phẩm
                 </Link>
               </li>
-
               <li>
                 <Link
-                  to={"/sale"}
-                  className=" text-gray-500 font-medium text-[0.9rem] hover:text-black"
+                  to="/sale"
+                  className="text-gray-500 font-medium hover:text-black"
                 >
-                  Giảm giá
+                  Khuyến mãi
                 </Link>
               </li>
-
               <li>
                 <Link
-                  to={"/cart"}
-                  className=" text-gray-500 font-medium text-[0.9rem] hover:text-black"
+                  to="/cart"
+                  className="text-gray-500 font-medium hover:text-black"
                 >
                   Giỏ hàng
                 </Link>
@@ -63,72 +57,63 @@ function Footer() {
             </ul>
           </div>
 
-          <div className="lg:mx-auto text-left space-y-4">
-            <h5 className="relative font-bold text-black uppercase">DỊCH VỤ</h5>
-            <ul className="transition-all duration-500 text-[0.9rem] space-y-4">
+          <div className="lg:mx-auto text-left space-y-3">
+            <h5 className="relative font-bold text-black uppercase text-sm">
+              Tài khoản
+            </h5>
+            <ul className="text-[0.9rem] space-y-3">
               <li>
                 <Link
-                  to="/"
-                  className=" text-gray-500 font-medium text-[0.9rem] hover:text-black"
+                  to="/login"
+                  className="text-gray-500 font-medium hover:text-black"
                 >
-                  Điều khoản sử dụng
+                  Đăng nhập khách hàng
                 </Link>
               </li>
-
               <li>
                 <Link
-                  to={"/"}
-                  className=" text-gray-500 font-medium text-[0.9rem] hover:text-black"
+                  to="/register"
+                  className="text-gray-500 font-medium hover:text-black"
                 >
-                  Chính sách bảo mật thông tin cá nhân
+                  Đăng ký tài khoản
                 </Link>
               </li>
-
               <li>
                 <Link
-                  to={"/"}
-                  className=" text-gray-500 font-medium text-[0.9rem] hover:text-black"
+                  to="/admin/login"
+                  className="text-gray-500 font-medium hover:text-black"
                 >
-                  Chính sách bảo mật thanh toán
-                </Link>
-              </li>
-
-              <li>
-                <Link
-                  to={"/"}
-                  className=" text-gray-500 font-medium text-[0.9rem] hover:text-black"
-                >
-                  Giới thiệu Fahasa
+                  Cổng quản trị &amp; nhân viên
                 </Link>
               </li>
             </ul>
           </div>
 
-          <div className="lg:mx-auto text-left space-y-4">
-            <h5 className="relative font-bold text-black uppercase">Hỗ trợ</h5>
-            <ul className="transition-all duration-500 text-[0.9rem] space-y-4">
+          <div className="lg:mx-auto text-left space-y-3">
+            <h5 className="relative font-bold text-black uppercase text-sm">
+              Hỗ trợ
+            </h5>
+            <ul className="text-[0.9rem] space-y-3">
               <li>
                 <Link
                   to="/"
-                  className=" text-gray-500 font-medium text-[0.9rem] hover:text-black"
+                  className="text-gray-500 font-medium hover:text-black"
                 >
                   Chính sách đổi - trả - hoàn tiền
                 </Link>
               </li>
-
               <li>
                 <Link
-                  to={"/"}
-                  className=" text-gray-500 font-medium text-[0.9rem] hover:text-black"
+                  to="/"
+                  className="text-gray-500 font-medium hover:text-black"
                 >
-                  Chính sách bảo hành - bồi hoàn
+                  Chính sách bảo mật tài khoản
                 </Link>
               </li>
-
               <li>
                 <Link
-                  to={"/"}
-                  className=" text-gray-500 font-medium text-[0.9rem] hover:text-black"
+                  to="/"
+                  className="text-gray-500 font-medium hover:text-black"
                 >
                   Chính sách vận chuyển
                 </Link>
@@ -138,7 +123,9 @@ function Footer() {
         </div>
 
         <div className="py-4 border-t border-gray-200 text-center">
-          <p className="font-medium text-gray-500">© Fahasa Vietnam 2025</p>
+          <p className="text-sm font-medium text-gray-500">
+            © Góc Bút — Đồ án Thương mại điện tử
+          </p>
         </div>
       </div>
     </footer>

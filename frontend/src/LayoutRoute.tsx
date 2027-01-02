@@ -1,21 +1,13 @@
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import LoginPage from "./pages/client/LoginPage";
 import RegisterPage from "./pages/client/RegisterPage";
 import HomePage from "./pages/client/HomePage";
 import AccountPage from "./pages/client/AccountPage";
 import AddressPage from "./pages/client/AddressPage";
 import OrderPage from "./pages/client/OrderPage";
-import BookDetailPage from "./pages/client/BookDetailPage";
 import OrderDetailPage from "./pages/client/OrderDetailPage";
-import BookSalePage from "./pages/client/BookSalePage";
 import LoginAdminPage from "./pages/admin/LoginAdminPage";
 import AccountAdminPage from "./pages/admin/AccountAdminPage";
-import AuthorPage from "./pages/admin/AuthorPage";
-import AddAuthorPage from "./pages/admin/AddAuthorPage";
-import EditAuthorPage from "./pages/admin/EditAuthorPage";
-import PublisherPage from "./pages/admin/PublisherPage";
-import AddPublisherPage from "./pages/admin/AddPublisherPage";
-import EditPublisherPage from "./pages/admin/EditPublisherPage";
 import CategoryPage from "./pages/admin/CategoryPage";
 import AddCategoryPage from "./pages/admin/AddCategoryPage";
 import EditCategoryPage from "./pages/admin/EditCategoryPage";
@@ -25,23 +17,21 @@ import EditAdminPage from "./pages/admin/EditAdminPage";
 import CustomerPage from "./pages/admin/CustomerPage";
 import AddCustomerPage from "./pages/admin/AddCustomerPage";
 import EditCustomerPage from "./pages/admin/EditCustomerPage";
-import BookPage from "./pages/admin/BookPage";
-import AddBookPage from "./pages/admin/AddBookPage";
-import EditBookPage from "./pages/admin/EditBookPage";
-import BookCategoryPage from "./pages/client/BookCategoryPage";
 import PrivateRoute from "./components/PrivateRoute";
 import PublicRoute from "./components/PublicRoute";
-import CartPage from "./pages/client/CartPage";
-import CheckoutPage from "./pages/client/CheckoutPage";
 import OrderAdminPage from "./pages/admin/OrderAdminPage";
 import OrderDetailAdminPage from "./pages/admin/OrderDetailAdminPage";
 import DashboardPage from "./pages/admin/DashboardPage";
 import OrderResultPage from "./pages/client/OrderResultPage";
 import PaymentPage from "./pages/admin/PaymentPage";
+import AdminModulePlaceholder from "./components/admin/AdminModulePlaceholder";
+import ClientModulePlaceholder from "./components/client/ClientModulePlaceholder";
+import { STAFF_ROLES, USER_ROLE } from "./utils/auth";
 
 function LayoutRoute() {
   return (
     <Routes>
+      {/* Khu vực công khai khách hàng */}
       <Route path="/" element={<HomePage />} />
       <Route
         path="/login"
@@ -59,10 +49,50 @@ function LayoutRoute() {
           </PublicRoute>
         }
       />
+
+      {/* Các trang danh mục / sản phẩm khách hàng tạm giữ chỗ chờ chuyển đổi T07 */}
+      <Route
+        path="/products/:slug"
+        element={
+          <ClientModulePlaceholder
+            title="Danh mục sản phẩm văn phòng phẩm"
+            description="Trang danh sách, lọc giá và tìm kiếm sản phẩm văn phòng phẩm Góc Bút sẽ được chuyển đổi sang API /api/product trong bước T07."
+            targetPhase="T07"
+          />
+        }
+      />
+      <Route
+        path="/product/:slug"
+        element={
+          <ClientModulePlaceholder
+            title="Chi tiết sản phẩm văn phòng phẩm"
+            description="Trang chi tiết sản phẩm Góc Bút (đơn vị bán, quy cách, tồn kho) sẽ được hoàn thiện trong bước T07."
+            targetPhase="T07"
+          />
+        }
+      />
+      <Route
+        path="/sale"
+        element={
+          <ClientModulePlaceholder
+            title="Sản phẩm văn phòng phẩm khuyến mãi"
+            description="Trang danh sách sản phẩm giảm giá Góc Bút sẽ được kết nối API /api/product/active/discount trong bước T07."
+            targetPhase="T07"
+          />
+        }
+      />
+      <Route path="/books/:slug" element={<Navigate to="/products/all" replace />} />
+      <Route path="/book/:slug" element={<Navigate to="/products/all" replace />} />
+
+      {/* Khu vực yêu cầu đăng nhập CUSTOMER (role = 3) */}
       <Route
         path="/account"
         element={
-          <PrivateRoute type="client" allowedRoles={[3]} redirectPath="/">
+          <PrivateRoute
+            type="client"
+            allowedRoles={[USER_ROLE.CUSTOMER]}
+            redirectPath="/login"
+          >
             <AccountPage />
           </PrivateRoute>
         }
@@ -70,7 +100,11 @@ function LayoutRoute() {
       <Route
         path="/address"
         element={
-          <PrivateRoute type="client" allowedRoles={[3]} redirectPath="/">
+          <PrivateRoute
+            type="client"
+            allowedRoles={[USER_ROLE.CUSTOMER]}
+            redirectPath="/login"
+          >
             <AddressPage />
           </PrivateRoute>
         }
@@ -78,7 +112,11 @@ function LayoutRoute() {
       <Route
         path="/order"
         element={
-          <PrivateRoute type="client" allowedRoles={[3]} redirectPath="/">
+          <PrivateRoute
+            type="client"
+            allowedRoles={[USER_ROLE.CUSTOMER]}
+            redirectPath="/login"
+          >
             <OrderPage />
           </PrivateRoute>
         }
@@ -86,50 +124,78 @@ function LayoutRoute() {
       <Route
         path="/order/:code"
         element={
-          <PrivateRoute type="client" allowedRoles={[3]} redirectPath="/">
+          <PrivateRoute
+            type="client"
+            allowedRoles={[USER_ROLE.CUSTOMER]}
+            redirectPath="/login"
+          >
             <OrderDetailPage />
           </PrivateRoute>
         }
       />
-      <Route path="/book/:slug" element={<BookDetailPage />} />
-      <Route path="/books/:slug" element={<BookCategoryPage />} />
-      <Route path="/sale" element={<BookSalePage />} />
-
-      <Route path="/cart" element={<CartPage />} />
-
       <Route
-        path="/checkout"
+        path="/cart"
         element={
-          <PrivateRoute type="client" allowedRoles={[3]} redirectPath="/">
-            <CheckoutPage />
+          <PrivateRoute
+            type="client"
+            allowedRoles={[USER_ROLE.CUSTOMER]}
+            redirectPath="/login"
+          >
+            <ClientModulePlaceholder
+              title="Giỏ hàng văn phòng phẩm"
+              description="Giao diện giỏ hàng đồng bộ quy cách và đơn vị bán Góc Bút sẽ được hoàn thiện trong bước T08."
+              targetPhase="T08"
+            />
           </PrivateRoute>
         }
       />
-
+      <Route
+        path="/checkout"
+        element={
+          <PrivateRoute
+            type="client"
+            allowedRoles={[USER_ROLE.CUSTOMER]}
+            redirectPath="/login"
+          >
+            <ClientModulePlaceholder
+              title="Đặt hàng & Thanh toán"
+              description="Luồng đặt hàng COD và thanh toán MoMo sandbox sẽ được hoàn thiện trong các bước T09 và T10."
+              targetPhase="T09 – T10"
+            />
+          </PrivateRoute>
+        }
+      />
       <Route
         path="/order-result"
         element={
-          <PrivateRoute type="client" allowedRoles={[3]} redirectPath="/">
+          <PrivateRoute
+            type="client"
+            allowedRoles={[USER_ROLE.CUSTOMER]}
+            redirectPath="/login"
+          >
             <OrderResultPage />
           </PrivateRoute>
         }
       />
 
+      {/* Đăng nhập quản trị & nhân viên */}
+      <Route path="/admin" element={<Navigate to="/admin/login" replace />} />
       <Route
         path="/admin/login"
         element={
-          <PublicRoute type="admin" redirectPath="/admin/dashboard">
+          <PublicRoute type="admin">
             <LoginAdminPage />
           </PublicRoute>
         }
       />
 
+      {/* Dashboard & Thống kê: CHỈ ADMIN (role = 0) */}
       <Route
         path="/admin/dashboard"
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0, 1, 2]}
+            allowedRoles={[USER_ROLE.ADMIN]}
             redirectPath="/admin/login"
           >
             <DashboardPage />
@@ -137,12 +203,13 @@ function LayoutRoute() {
         }
       />
 
+      {/* Thông tin cá nhân quản trị: ADMIN, SALES_STAFF, WAREHOUSE_STAFF */}
       <Route
         path="/admin/account"
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0, 1, 2]}
+            allowedRoles={STAFF_ROLES}
             redirectPath="/admin/login"
           >
             <AccountAdminPage />
@@ -150,86 +217,69 @@ function LayoutRoute() {
         }
       />
 
+      {/* Sản phẩm quản trị: ADMIN, SALES_STAFF, WAREHOUSE_STAFF (giao diện T06) */}
       <Route
-        path="/admin/authors"
+        path="/admin/products"
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0, 1, 2]}
+            allowedRoles={STAFF_ROLES}
             redirectPath="/admin/login"
           >
-            <AuthorPage />
+            <AdminModulePlaceholder
+              title="Quản lý sản phẩm văn phòng phẩm"
+              description="Màn hình danh sách, thêm, sửa sản phẩm văn phòng phẩm (tên, đơn vị bán, quy cách, hình ảnh) sẽ được kết nối API /api/product trong bước T06. Phiên đăng nhập và phân quyền của bạn đã được xác thực hợp lệ."
+              targetPhase="T06"
+            />
           </PrivateRoute>
         }
       />
+      <Route path="/admin/books" element={<Navigate to="/admin/products" replace />} />
+
+      {/* Quản lý tồn kho: CHỈ ADMIN & WAREHOUSE_STAFF */}
       <Route
-        path="/admin/add-author"
+        path="/admin/inventory"
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0, 1, 2]}
+            allowedRoles={[USER_ROLE.ADMIN, USER_ROLE.WAREHOUSE_STAFF]}
             redirectPath="/admin/login"
           >
-            <AddAuthorPage />
-          </PrivateRoute>
-        }
-      />
-      <Route
-        path="/admin/edit-author/:id"
-        element={
-          <PrivateRoute
-            type="admin"
-            allowedRoles={[0, 1, 2]}
-            redirectPath="/admin/login"
-          >
-            <EditAuthorPage />
+            <AdminModulePlaceholder
+              title="Quản lý & Cập nhật tồn kho"
+              description="Màn hình cập nhật số lượng tồn kho chuyên biệt (kết nối PATCH /api/product/stock/{id}) dành cho Quản trị viên và Nhân viên kho sẽ được hoàn thiện trong bước T06."
+              targetPhase="T06"
+            />
           </PrivateRoute>
         }
       />
 
+      {/* Thương hiệu: CHỈ ADMIN (giao diện T06) */}
       <Route
-        path="/admin/publishers"
+        path="/admin/brands"
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0, 1, 2]}
+            allowedRoles={[USER_ROLE.ADMIN]}
             redirectPath="/admin/login"
           >
-            <PublisherPage />
+            <AdminModulePlaceholder
+              title="Quản lý thương hiệu văn phòng phẩm"
+              description="Màn hình quản lý thương hiệu (thay thế Nhà xuất bản, kết nối API /api/brand) sẽ được hoàn thiện trong bước T06."
+              targetPhase="T06"
+            />
           </PrivateRoute>
         }
       />
-      <Route
-        path="/admin/add-publisher"
-        element={
-          <PrivateRoute
-            type="admin"
-            allowedRoles={[0, 1, 2]}
-            redirectPath="/admin/login"
-          >
-            <AddPublisherPage />
-          </PrivateRoute>
-        }
-      />
-      <Route
-        path="/admin/edit-publisher/:id"
-        element={
-          <PrivateRoute
-            type="admin"
-            allowedRoles={[0, 1, 2]}
-            redirectPath="/admin/login"
-          >
-            <EditPublisherPage />
-          </PrivateRoute>
-        }
-      />
+      <Route path="/admin/publishers" element={<Navigate to="/admin/brands" replace />} />
 
+      {/* Danh mục: CHỈ ADMIN */}
       <Route
         path="/admin/categories"
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0, 1, 2]}
+            allowedRoles={[USER_ROLE.ADMIN]}
             redirectPath="/admin/login"
           >
             <CategoryPage />
@@ -241,7 +291,7 @@ function LayoutRoute() {
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0, 1, 2]}
+            allowedRoles={[USER_ROLE.ADMIN]}
             redirectPath="/admin/login"
           >
             <AddCategoryPage />
@@ -253,7 +303,7 @@ function LayoutRoute() {
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0, 1, 2]}
+            allowedRoles={[USER_ROLE.ADMIN]}
             redirectPath="/admin/login"
           >
             <EditCategoryPage />
@@ -261,12 +311,13 @@ function LayoutRoute() {
         }
       />
 
+      {/* Quản lý tài khoản nhân viên & khách hàng: CHỈ ADMIN */}
       <Route
         path="/admin/admins"
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0]}
+            allowedRoles={[USER_ROLE.ADMIN]}
             redirectPath="/admin/login"
           >
             <AdminPage />
@@ -278,7 +329,7 @@ function LayoutRoute() {
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0]}
+            allowedRoles={[USER_ROLE.ADMIN]}
             redirectPath="/admin/login"
           >
             <AddAdminPage />
@@ -290,7 +341,7 @@ function LayoutRoute() {
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0]}
+            allowedRoles={[USER_ROLE.ADMIN]}
             redirectPath="/admin/login"
           >
             <EditAdminPage />
@@ -303,7 +354,7 @@ function LayoutRoute() {
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0]}
+            allowedRoles={[USER_ROLE.ADMIN]}
             redirectPath="/admin/login"
           >
             <CustomerPage />
@@ -315,7 +366,7 @@ function LayoutRoute() {
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0]}
+            allowedRoles={[USER_ROLE.ADMIN]}
             redirectPath="/admin/login"
           >
             <AddCustomerPage />
@@ -327,7 +378,7 @@ function LayoutRoute() {
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0]}
+            allowedRoles={[USER_ROLE.ADMIN]}
             redirectPath="/admin/login"
           >
             <EditCustomerPage />
@@ -335,49 +386,13 @@ function LayoutRoute() {
         }
       />
 
-      <Route
-        path="/admin/books"
-        element={
-          <PrivateRoute
-            type="admin"
-            allowedRoles={[0, 1, 2]}
-            redirectPath="/admin/login"
-          >
-            <BookPage />
-          </PrivateRoute>
-        }
-      />
-      <Route
-        path="/admin/add-book"
-        element={
-          <PrivateRoute
-            type="admin"
-            allowedRoles={[0, 1, 2]}
-            redirectPath="/admin/login"
-          >
-            <AddBookPage />
-          </PrivateRoute>
-        }
-      />
-      <Route
-        path="/admin/edit-book/:id"
-        element={
-          <PrivateRoute
-            type="admin"
-            allowedRoles={[0, 1, 2]}
-            redirectPath="/admin/login"
-          >
-            <EditBookPage />
-          </PrivateRoute>
-        }
-      />
-
+      {/* Quản lý đơn hàng & giao dịch thanh toán: CHỈ ADMIN & SALES_STAFF */}
       <Route
         path="/admin/orders"
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0, 1, 2]}
+            allowedRoles={[USER_ROLE.ADMIN, USER_ROLE.SALES_STAFF]}
             redirectPath="/admin/login"
           >
             <OrderAdminPage />
@@ -389,26 +404,28 @@ function LayoutRoute() {
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0, 1, 2]}
+            allowedRoles={[USER_ROLE.ADMIN, USER_ROLE.SALES_STAFF]}
             redirectPath="/admin/login"
           >
             <OrderDetailAdminPage />
           </PrivateRoute>
         }
       />
-
       <Route
         path="/admin/payments"
         element={
           <PrivateRoute
             type="admin"
-            allowedRoles={[0, 1, 2]}
+            allowedRoles={[USER_ROLE.ADMIN, USER_ROLE.SALES_STAFF]}
             redirectPath="/admin/login"
           >
             <PaymentPage />
           </PrivateRoute>
         }
       />
+
+      {/* Fallback an toàn cho route không tồn tại */}
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }

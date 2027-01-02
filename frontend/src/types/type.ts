@@ -7,6 +7,20 @@ export interface User {
   status?: number;
 }
 
+export interface RegisterPayload {
+  fullname: string;
+  email: string;
+  password: string;
+}
+
+export interface LoginResponse {
+  token: string;
+  id: string;
+  email: string;
+  fullname: string;
+  role: number;
+}
+
 export interface Category {
   id?: string;
   name: string;

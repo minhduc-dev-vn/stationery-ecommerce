@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router-dom";
-import axios from "axios";
 import useSWR from "swr";
+import { adminFetcher } from "../../api/httpClient";
 import type { Category } from "../../types/type";
 
 interface ResponseType {
@@ -8,8 +8,6 @@ interface ResponseType {
   totalPages: number;
   total: number;
 }
-
-const fetcher = (url: string) => axios.get(url).then((res) => res.data);
 
 export default function useGetCategories() {
   const [searchParams] = useSearchParams();
@@ -22,16 +20,14 @@ export default function useGetCategories() {
   const query = new URLSearchParams();
   if (page) query.set("page", page.toString());
   if (limit) query.set("limit", limit.toString());
-  if (q) query.set("q", q || "");
-  if (status) query.set("status", status.toString());
+  if (q) query.set("q", q);
+  if (status) query.set("status", status);
 
-  const url = `${
-    import.meta.env.VITE_BACKEND_URL
-  }/api/category?${query.toString()}`;
+  const url = `/api/category?${query.toString()}`;
 
   const { data, error, isLoading, mutate } = useSWR<ResponseType>(
     url,
-    fetcher,
+    adminFetcher,
     {
       shouldRetryOnError: false,
       revalidateOnFocus: false,

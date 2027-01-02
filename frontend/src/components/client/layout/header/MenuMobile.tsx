@@ -4,10 +4,12 @@ import { FaPlus } from "react-icons/fa6";
 import { FaMinus } from "react-icons/fa";
 import { Link } from "react-router-dom";
 import useGetCategories from "../../../../hooks/client/useGetCategories";
+
 type MenuMobileProps = {
   isOpen: boolean;
   onToggleMenu: () => void;
 };
+
 function MenuMobile({ isOpen, onToggleMenu }: MenuMobileProps) {
   const { categories } = useGetCategories();
   const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({});
@@ -20,12 +22,7 @@ function MenuMobile({ isOpen, onToggleMenu }: MenuMobileProps) {
   };
 
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-
+    document.body.style.overflow = isOpen ? "hidden" : "";
     return () => {
       document.body.style.overflow = "";
     };
@@ -38,8 +35,14 @@ function MenuMobile({ isOpen, onToggleMenu }: MenuMobileProps) {
           isOpen ? "right-0 visible" : "right-[-100%] invisible"
         }`}
       >
-        <div className="flex justify-end items-center">
-          <button onClick={onToggleMenu}>
+        <div className="flex justify-between items-center border-b border-gray-200 pb-3">
+          <span className="font-extrabold text-[#C62028]">GÓC BÚT</span>
+          <button
+            type="button"
+            aria-label="Đóng menu"
+            onClick={onToggleMenu}
+            className="cursor-pointer p-1"
+          >
             <svg
               xmlns="http://www.w3.org/2000/svg"
               fill="none"
@@ -47,7 +50,7 @@ function MenuMobile({ isOpen, onToggleMenu }: MenuMobileProps) {
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="lucide lucide-x-icon lucide-x w-3.5"
+              className="w-4 h-4"
               viewBox="5 5 14 14"
             >
               <path d="M18 6 6 18"></path>
@@ -56,40 +59,42 @@ function MenuMobile({ isOpen, onToggleMenu }: MenuMobileProps) {
           </button>
         </div>
 
-        <ul className="py-[20px]">
+        <ul className="py-[10px]">
           <li
-            className="border-b border-gray-300 cursor-pointer"
-            onClick={() => toggleOpen(`a3`)}
+            className="border-b border-gray-200 cursor-pointer"
+            onClick={() => toggleOpen("categories")}
           >
-            <div className="w-full flex justify-between items-center py-[15px] text-black font-semibold">
-              <p>Danh mục</p>
-              <button>
-                {openMenus[`a3`] ? (
-                  <FaMinus size={15} />
+            <div className="w-full flex justify-between items-center py-[14px] text-black font-semibold">
+              <p>Danh mục văn phòng phẩm</p>
+              <span>
+                {openMenus["categories"] ? (
+                  <FaMinus size={14} />
                 ) : (
-                  <FaPlus size={15} />
+                  <FaPlus size={14} />
                 )}
-              </button>
+              </span>
             </div>
 
             <ul
-              className={`max-h-0 overflow-hidden invisible transition-all duration-600 ease-in-out ${
-                openMenus[`a3`] ? "max-h-fit visible" : ""
+              className={`max-h-0 overflow-hidden invisible transition-all duration-300 ease-in-out pl-3 ${
+                openMenus["categories"] ? "max-h-fit visible pb-2" : ""
               }`}
             >
               <li>
                 <Link
-                  to={`/books/all`}
-                  className="py-[15px] font-medium hover:text-black"
+                  to="/products/all"
+                  onClick={onToggleMenu}
+                  className="block py-2 font-medium text-gray-700 hover:text-[#C62028]"
                 >
-                  Tất cả
+                  Tất cả sản phẩm
                 </Link>
               </li>
               {categories.map((category) => (
                 <li key={category.id}>
                   <Link
-                    to={`/books/${category.slug}`}
-                    className="py-[15px] font-medium hover:text-black"
+                    to={`/products/${category.slug}`}
+                    onClick={onToggleMenu}
+                    className="block py-2 font-medium text-gray-700 hover:text-[#C62028]"
                   >
                     {category.name}
                   </Link>
@@ -98,9 +103,13 @@ function MenuMobile({ isOpen, onToggleMenu }: MenuMobileProps) {
             </ul>
           </li>
 
-          <li className="border-b border-gray-300 cursor-pointer text-black font-semibold">
-            <Link to={"/sale"} className="py-[15px]">
-              Giảm giá
+          <li className="border-b border-gray-200 text-black font-semibold">
+            <Link
+              to="/sale"
+              onClick={onToggleMenu}
+              className="block py-[14px]"
+            >
+              Khuyến mãi
             </Link>
           </li>
         </ul>

@@ -1,43 +1,46 @@
 import { Navigate } from "react-router-dom";
-import Cookies from "js-cookie";
-import { jwtDecode } from "jwt-decode";
-
-interface JwtPayload {
-  id: string;
-  role: number;
-  exp: number;
-}
+import useGetCurrentUser from "../hooks/useGetCurrentUser";
+import {
+  type AuthScope,
+  getDefaultRouteByRole,
+  isCustomerRole,
+  isStaffRole,
+} from "../utils/auth";
+import Loading from "./Loading";
 
 interface PublicRouteProps {
   children: React.ReactNode;
-  redirectPath: string;
-  type: "admin" | "client";
+  redirectPath?: string;
+  type: AuthScope;
 }
 
 const PublicRoute = ({ children, redirectPath, type }: PublicRouteProps) => {
-  const token =
-    type === "admin" ? Cookies.get("token-admin") : Cookies.get("token-client");
+  const { user, hasToken, isLoading } = useGetCurrentUser(type);
 
-  if (!token) return <>{children}</>;
+  if (hasToken && isLoading) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F1F4F9] gap-3">
+        <Loading height={0} size={46} color="#C62028" thickness={5} />
+        <p className="text-sm text-gray-600 font-medium">
+          Đang kiểm tra trạng thái đăng nhập...
+        </p>
+      </div>
+    );
+  }
 
-  try {
-    const decoded = jwtDecode<JwtPayload>(token);
-    const role = Number(decoded.role);
-    const isExpired = decoded.exp * 1000 < Date.now();
-    if (isExpired) {
-      Cookies.remove("token");
-      return <>{children}</>;
+  if (user) {
+    if (type === "admin" && isStaffRole(user.role)) {
+      return (
+        <Navigate
+          to={getDefaultRouteByRole(user.role)}
+          replace
+        />
+      );
     }
 
-    // Nếu đã login redirect theo role
-    if (type === "admin" && role >= 0 && role <= 2) {
-      return <Navigate to={redirectPath} replace />;
-    } else if (type === "client" && role === 3) {
-      return <Navigate to="/" replace />;
+    if (type === "client" && isCustomerRole(user.role)) {
+      return <Navigate to={redirectPath || "/"} replace />;
     }
-  } catch {
-    Cookies.remove("token");
-    return <>{children}</>;
   }
 
   return <>{children}</>;

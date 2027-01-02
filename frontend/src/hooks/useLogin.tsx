@@ -1,57 +1,103 @@
-import axios from "axios";
-import Cookies from "js-cookie";
 import { useState } from "react";
 import { toast } from "react-hot-toast";
+import { useNavigate } from "react-router-dom";
+import { useSWRConfig } from "swr";
+import {
+  adminApi,
+  clientApi,
+  getApiErrorMessage,
+  type GocButRequestConfig,
+  publicApi,
+} from "../api/httpClient";
+import type { LoginResponse, User } from "../types/type";
+import {
+  type AuthScope,
+  clearAuthToken,
+  getDefaultRouteByRole,
+  isCustomerRole,
+  isStaffRole,
+  setAuthToken,
+} from "../utils/auth";
 
-export default function useLogin() {
+export default function useLogin(scope: AuthScope = "client") {
   const [isLoading, setIsLoading] = useState(false);
+  const navigate = useNavigate();
+  const { mutate } = useSWRConfig();
 
-  const handleLogin = async (email: string, password: string) => {
-    if (!email || !password) {
-      return;
+  const handleLogin = async (
+    email: string,
+    password: string
+  ): Promise<boolean> => {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      toast.error("Vui lòng nhập đầy đủ email và mật khẩu.");
+      return false;
     }
+
+    if (isLoading) {
+      return false;
+    }
+
     setIsLoading(true);
     try {
-      const url = `${import.meta.env.VITE_BACKEND_URL}/api/auth/login`;
-      const res = await axios.post(url, { email, password });
+      const res = await publicApi.post<LoginResponse>(
+        "/api/auth/login",
+        { email: trimmedEmail, password },
+        { skipAuthErrorHandler: true } as GocButRequestConfig
+      );
       const { token, role } = res.data;
 
-      const isAdminPage = window.location.pathname.startsWith("/admin");
-
-      if (!isAdminPage && role >= 0 && role <= 2) {
+      if (scope === "client" && !isCustomerRole(role)) {
         toast.error(
-          "Bạn không thể đăng nhập bằng tài khoản quản trị viên vào trang khách hàng"
+          "Tài khoản quản trị/nhân viên vui lòng đăng nhập tại trang quản trị (/admin/login)."
         );
-        return;
+        return false;
       }
 
-      if (isAdminPage && role === 3) {
+      if (scope === "admin" && !isStaffRole(role)) {
         toast.error(
-          "Bạn không thể đăng nhập bằng tài khoản khách hàng vào trang quản trị viên"
+          "Tài khoản khách hàng không thể đăng nhập vào khu vực quản trị."
         );
-        return;
+        return false;
       }
 
+      // Dọn sạch cache dữ liệu tài khoản trước đó trước khi lưu phiên mới
+      await mutate(() => true, undefined, { revalidate: false });
+      setAuthToken(scope, token);
+
+      // Xác nhận và đồng bộ trạng thái tài khoản trực tiếp từ /api/auth/me
+      const scopedApi = scope === "admin" ? adminApi : clientApi;
+      const meRes = await scopedApi.get<User>("/api/auth/me", {
+        skipAuthErrorHandler: true,
+      } as GocButRequestConfig);
+      const currentUser = meRes.data;
+
+      if (scope === "client" && !isCustomerRole(currentUser.role)) {
+        clearAuthToken(scope);
+        toast.error("Tài khoản không thuộc khu vực khách hàng.");
+        return false;
+      }
+
+      if (scope === "admin" && !isStaffRole(currentUser.role)) {
+        clearAuthToken(scope);
+        toast.error("Tài khoản không có quyền truy cập khu vực quản trị.");
+        return false;
+      }
+
+      await mutate(["/api/auth/me", scope, token], currentUser, {
+        revalidate: false,
+      });
+
+      toast.dismiss();
       toast.success("Đăng nhập thành công");
-
-      if (role === 3) {
-        Cookies.set("token-client", token, {
-          expires: 1,
-          sameSite: "strict",
-          secure: import.meta.env.VITE_ENV === "production",
-        });
-        window.location.href = "/";
-      } else if (role >= 0 && role <= 2) {
-        Cookies.set("token-admin", token, {
-          expires: 1,
-          sameSite: "strict",
-          secure: import.meta.env.VITE_ENV === "production",
-        });
-        window.location.href = "/admin/dashboard";
-      }
-    } catch (err: any) {
-      console.error("Lỗi:", err);
-      throw err;
+      navigate(getDefaultRouteByRole(currentUser.role), { replace: true });
+      return true;
+    } catch (err: unknown) {
+      clearAuthToken(scope);
+      toast.error(
+        getApiErrorMessage(err, "Email hoặc mật khẩu không chính xác.")
+      );
+      return false;
     } finally {
       setIsLoading(false);
     }
