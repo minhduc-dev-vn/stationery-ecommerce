@@ -96,14 +96,14 @@ class OrderService_UpdateOrderStatusTest {
 
   @Test
   void testUpdateOrderStatus_OrderNotFound() {
-    when(orderRepository.findById("o1")).thenReturn(Optional.empty());
+    when(orderRepository.findByIdForUpdate("o1")).thenReturn(Optional.empty());
 
     assertThrows(EntityNotFoundException.class, () -> orderService.updateOrderStatus("o1", 3));
   }
 
   @Test
   void testUpdateOrderStatus_NormalFlow_NoRefund_NoStockChange() {
-    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
+    when(orderRepository.findByIdForUpdate("o1")).thenReturn(Optional.of(order));
     when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
     OrderDTO result = orderService.updateOrderStatus("o1", 2);
@@ -122,8 +122,11 @@ class OrderService_UpdateOrderStatusTest {
   void testUpdateOrderStatus_RefundAndReturnStock() throws Exception {
     order.setPaymethod("momo");
 
-    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
-    when(paymentRepository.findFirstByOrder_OrderCode("ORD123")).thenReturn(Optional.of(payment));
+    when(orderRepository.findByIdForUpdate("o1")).thenReturn(Optional.of(order));
+    when(productRepository.findByIdForUpdate("p1")).thenReturn(Optional.of(product));
+    when(paymentRepository.existsByOrder_OrderCodeAndStatus("ORD123", 0)).thenReturn(false);
+    when(paymentRepository.findFirstByOrder_OrderCodeAndStatus("ORD123", 1))
+        .thenReturn(Optional.of(payment));
     when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
     Mockito.doNothing().when(momoService).refundPayment(any());
 
@@ -131,6 +134,7 @@ class OrderService_UpdateOrderStatusTest {
 
     assertEquals(13, product.getStock());
     verify(momoService).refundPayment(anyMap());
+    verify(paymentRepository).save(any(Payment.class));
     assertEquals(4, result.getStatus());
   }
 
@@ -138,7 +142,8 @@ class OrderService_UpdateOrderStatusTest {
   void testUpdateOrderStatus_ReturnStock_NoRefundWhenNotMomo() {
     order.setPaymethod("cod");
 
-    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
+    when(orderRepository.findByIdForUpdate("o1")).thenReturn(Optional.of(order));
+    when(productRepository.findByIdForUpdate("p1")).thenReturn(Optional.of(product));
     when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
     orderService.updateOrderStatus("o1", 5);
@@ -156,7 +161,7 @@ class OrderService_UpdateOrderStatusTest {
     order.setStatus(-1);
     order.setPaymethod("momo");
 
-    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
+    when(orderRepository.findByIdForUpdate("o1")).thenReturn(Optional.of(order));
     when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
     OrderDTO result = orderService.updateOrderStatus("o1", 4);
@@ -167,21 +172,44 @@ class OrderService_UpdateOrderStatusTest {
   }
 
   @Test
-  void testUpdateOrderStatus_RefundFails_ThrowsException() throws Exception {
+  void testUpdateOrderStatus_RefundFails_ThrowsExceptionWithoutRestockOrPaymentRecord()
+      throws Exception {
     order.setPaymethod("momo");
 
-    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
-    when(paymentRepository.findFirstByOrder_OrderCode("ORD123")).thenReturn(Optional.of(payment));
-    doThrow(new RuntimeException("Refund failed")).when(momoService).refundPayment(anyMap());
+    when(orderRepository.findByIdForUpdate("o1")).thenReturn(Optional.of(order));
+    when(paymentRepository.existsByOrder_OrderCodeAndStatus("ORD123", 0)).thenReturn(false);
+    when(paymentRepository.findFirstByOrder_OrderCodeAndStatus("ORD123", 1))
+        .thenReturn(Optional.of(payment));
+    doThrow(new IllegalStateException("Hoàn tiền MoMo thất bại"))
+        .when(momoService)
+        .refundPayment(anyMap());
 
-    assertThrows(RuntimeException.class, () -> orderService.updateOrderStatus("o1", 4));
+    assertThrows(IllegalStateException.class, () -> orderService.updateOrderStatus("o1", 4));
+    assertEquals(10, product.getStock());
+    assertEquals(1, order.getStatus());
+    verify(productRepository, never()).save(any());
+    verify(paymentRepository, never()).save(any());
+    verify(orderRepository, never()).save(any());
+  }
+
+  @Test
+  void testUpdateOrderStatus_AlreadyRefundedMomo_BlockedWithoutCallingMomo() throws Exception {
+    order.setPaymethod("momo");
+
+    when(orderRepository.findByIdForUpdate("o1")).thenReturn(Optional.of(order));
+    when(paymentRepository.existsByOrder_OrderCodeAndStatus("ORD123", 0)).thenReturn(true);
+
+    assertThrows(IllegalStateException.class, () -> orderService.updateOrderStatus("o1", 4));
+    verify(momoService, never()).refundPayment(anyMap());
+    verify(productRepository, never()).save(any());
   }
 
   @Test
   void testCancelOrderByCustomer_CodPendingRestocks() {
     order.setStatus(0);
     order.setPaymethod("cod");
-    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
+    when(orderRepository.findByIdForUpdate("o1")).thenReturn(Optional.of(order));
+    when(productRepository.findByIdForUpdate("p1")).thenReturn(Optional.of(product));
     when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
     OrderDTO result = orderService.cancelOrderByCustomer("o1", "u1");
@@ -194,7 +222,7 @@ class OrderService_UpdateOrderStatusTest {
   @Test
   void testCancelOrderByCustomer_DifferentOwnerDenied() {
     order.setStatus(0);
-    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
+    when(orderRepository.findByIdForUpdate("o1")).thenReturn(Optional.of(order));
 
     assertThrows(
         AccessDeniedException.class, () -> orderService.cancelOrderByCustomer("o1", "u-other"));
@@ -204,7 +232,7 @@ class OrderService_UpdateOrderStatusTest {
   void testCancelOrderByCustomer_ConfirmedOrderRejected() {
     order.setStatus(1);
     order.setPaymethod("cod");
-    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
+    when(orderRepository.findByIdForUpdate("o1")).thenReturn(Optional.of(order));
 
     assertThrows(IllegalStateException.class, () -> orderService.cancelOrderByCustomer("o1", "u1"));
   }

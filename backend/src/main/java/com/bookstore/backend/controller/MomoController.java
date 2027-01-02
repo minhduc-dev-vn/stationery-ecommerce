@@ -67,7 +67,8 @@ public class MomoController {
       throw new IllegalArgumentException("Chữ ký xác thực MoMo IPN không hợp lệ");
     }
 
-    String resultCode = String.valueOf(payload.get("resultCode"));
+    String resultCode =
+        payload.get("resultCode") != null ? String.valueOf(payload.get("resultCode")).trim() : "";
     if ("0".equals(resultCode)) {
       momoService.handleSuccessfulPayment(new HashMap<>(payload));
     }

@@ -19,6 +19,8 @@ services:
       MOMO_ACCESSKEY: ${MOMO_ACCESSKEY:-}
       MOMO_SECRETKEY: ${MOMO_SECRETKEY:-}
       MOMO_URL: https://test-payment.momo.vn/v2/gateway/api/create
+      MOMO_IPN_URL: ${MOMO_IPN_URL:-${STATIONERY_BACKEND_URL:-http://localhost:8081}/api/payment/momo/ipn}
+      MOMO_REDIRECT_URL: ${MOMO_REDIRECT_URL:-${STATIONERY_BACKEND_URL:-http://localhost:8081}/api/payment/momo/redirect}
       MOMO_REFUND_URL: https://test-payment.momo.vn/v2/gateway/api/refund
     volumes:
       - ./uploads:/app/uploads

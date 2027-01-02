@@ -29,7 +29,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -38,6 +40,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class OrderService {
@@ -53,6 +56,9 @@ public class OrderService {
   private final CartRepository cartRepository;
   private final PaymentRepository paymentRepository;
   private final MomoService momoService;
+
+  @Autowired(required = false)
+  private TransactionTemplate transactionTemplate;
 
   public OrderService(
       OrderRepository orderRepository,
@@ -225,11 +231,43 @@ public class OrderService {
     return convertToDTO(order);
   }
 
+  private <T> T executeInTx(Supplier<T> action) {
+    if (transactionTemplate != null) {
+      return transactionTemplate.execute(status -> action.get());
+    }
+    return action.get();
+  }
+
+  private void restoreOrderStockLocked(Order order) {
+    if (order.getItems() == null || order.getItems().isEmpty()) {
+      return;
+    }
+
+    // Khóa sản phẩm theo thứ tự productId cố định giống createOrder() để tránh deadlock và tránh
+    // ghi đè tồn kho mới từ giao dịch khác
+    Map<String, Integer> restoreQuantities = new TreeMap<>();
+    for (OrderDetail detail : order.getItems()) {
+      if (detail.getProduct() != null && detail.getProduct().getId() != null) {
+        restoreQuantities.merge(detail.getProduct().getId(), detail.getQuantity(), Integer::sum);
+      }
+    }
+
+    for (Map.Entry<String, Integer> entry : restoreQuantities.entrySet()) {
+      Product lockedProduct =
+          productRepository
+              .findByIdForUpdate(entry.getKey())
+              .orElseThrow(() -> new EntityNotFoundException("Sản phẩm không tìm thấy"));
+      int currentStock = lockedProduct.getStock() != null ? lockedProduct.getStock() : 0;
+      lockedProduct.setStock(currentStock + entry.getValue());
+      productRepository.save(lockedProduct);
+    }
+  }
+
   @Transactional
   public OrderDTO cancelOrderByCustomer(String orderId, String userId) {
     Order order =
         orderRepository
-            .findById(orderId)
+            .findByIdForUpdate(orderId)
             .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
     if (userId == null || order.getUser() == null || !userId.equals(order.getUser().getId())) {
       throw new AccessDeniedException("Bạn không có quyền hủy đơn hàng của người dùng khác");
@@ -246,12 +284,9 @@ public class OrderService {
           "Đơn hàng đã thanh toán MoMo vui lòng liên hệ cửa hàng để được hỗ trợ hủy và hoàn tiền");
     }
 
-    if (currentStatus == 0 && order.getItems() != null) {
-      for (OrderDetail detail : order.getItems()) {
-        Product product = detail.getProduct();
-        product.setStock(product.getStock() + detail.getQuantity());
-        productRepository.save(product);
-      }
+    // Chỉ hoàn kho cho đơn COD đã trừ kho (status == 0); đơn -1 chưa từng trừ kho
+    if (currentStatus == 0) {
+      restoreOrderStockLocked(order);
     }
 
     order.setStatus(4);
@@ -273,74 +308,137 @@ public class OrderService {
     };
   }
 
-  @Transactional
+  private record RefundPreparation(
+      OrderDTO immediateResult, String orderCode, Long total, String transactionId) {}
+
   public OrderDTO updateOrderStatus(String orderId, Integer status) {
     if (status == null || status < -1 || status > 5) {
       throw new IllegalArgumentException("Trạng thái đơn hàng không hợp lệ");
     }
 
-    Order order =
-        orderRepository
-            .findById(orderId)
-            .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
+    // Giao dịch ngắn 1: khóa Order, kiểm tra chuyển trạng thái.
+    // Nếu không cần gọi API hoàn tiền MoMo -> xử lý hoàn kho (nếu hủy/trả đơn đã trừ kho) và lưu
+    // ngay. Nếu cần hoàn tiền MoMo -> lấy thông tin thanh toán rồi nhả khóa DB trước khi gọi HTTP.
+    RefundPreparation prep =
+        executeInTx(
+            () -> {
+              Order order =
+                  orderRepository
+                      .findByIdForUpdate(orderId)
+                      .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
 
-    int currentStatus = order.getStatus() != null ? order.getStatus() : -1;
-    if (currentStatus == status) {
-      return convertToDTO(order);
+              int currentStatus = order.getStatus() != null ? order.getStatus() : -1;
+              if (currentStatus == status) {
+                return new RefundPreparation(convertToDTO(order), null, null, null);
+              }
+
+              if (!isValidAdminStatusTransition(currentStatus, status)) {
+                throw new IllegalStateException(
+                    "Không thể chuyển trạng thái đơn hàng từ " + currentStatus + " sang " + status);
+              }
+
+              boolean needsRestock =
+                  (status == 4 || status == 5)
+                      && currentStatus >= 0
+                      && currentStatus != 4
+                      && currentStatus != 5;
+
+              if (needsRestock && "momo".equalsIgnoreCase(order.getPaymethod())) {
+                if (paymentRepository.existsByOrder_OrderCodeAndStatus(order.getOrderCode(), 0)) {
+                  throw new IllegalStateException("Đơn hàng MoMo này đã được hoàn tiền trước đó");
+                }
+                Payment paidPayment =
+                    paymentRepository
+                        .findFirstByOrder_OrderCodeAndStatus(order.getOrderCode(), 1)
+                        .or(
+                            () ->
+                                paymentRepository.findFirstByOrder_OrderCode(order.getOrderCode()))
+                        .orElseThrow(
+                            () -> new EntityNotFoundException("Thanh toán không tìm thấy"));
+
+                return new RefundPreparation(
+                    null, order.getOrderCode(), order.getTotal(), paidPayment.getTransactionId());
+              }
+
+              if (needsRestock) {
+                restoreOrderStockLocked(order);
+              }
+
+              order.setStatus(status);
+              Order updatedOrder = orderRepository.save(order);
+              return new RefundPreparation(convertToDTO(updatedOrder), null, null, null);
+            });
+
+    if (prep.immediateResult() != null) {
+      return prep.immediateResult();
     }
 
-    if (!isValidAdminStatusTransition(currentStatus, status)) {
-      throw new IllegalStateException(
-          "Không thể chuyển trạng thái đơn hàng từ " + currentStatus + " sang " + status);
-    }
+    // Gọi hoàn tiền MoMo NGOÀI DB lock (đúng 1 lần, không tự retry; chỉ hoàn kho & đổi trạng thái
+    // khi MoMo trả về resultCode == 0). Bảo vệ chống gửi 2 yêu cầu hoàn tiền song song cho cùng mã
+    // đơn trên cùng tiến trình backend.
+    momoService.acquireRefundGuard(prep.orderCode());
+    try {
+      Map<String, Object> payload = new HashMap<>();
+      payload.put("orderId", prep.orderCode());
+      payload.put("amount", prep.total());
+      payload.put("transId", prep.transactionId());
 
-    if ((status == 4 || status == 5)
-        && currentStatus >= 0
-        && currentStatus != 4
-        && currentStatus != 5) {
-      // Hoàn tồn kho đúng một lần cho đơn đã trừ kho
-      if (order.getItems() != null) {
-        for (OrderDetail detail : order.getItems()) {
-          Product product = detail.getProduct();
-          product.setStock(product.getStock() + detail.getQuantity());
-          productRepository.save(product);
-        }
+      try {
+        momoService.refundPayment(payload);
+      } catch (IllegalStateException ex) {
+        throw ex;
+      } catch (Exception ex) {
+        throw new IllegalStateException("Hoàn tiền MoMo thất bại: " + ex.getMessage(), ex);
       }
 
-      // Hoàn tiền MoMo
-      if ("momo".equalsIgnoreCase(order.getPaymethod())) {
-        Payment payment =
-            paymentRepository
-                .findFirstByOrder_OrderCode(order.getOrderCode())
-                .orElseThrow(() -> new EntityNotFoundException("Thanh toán không tìm thấy"));
+      // Giao dịch ngắn 2: khóa lại Order, kiểm tra lại trạng thái tránh hoàn kho/hoàn tiền trùng,
+      // khóa Product theo thứ tự productId để hoàn kho, ghi nhận Payment(status=0) và cập nhật
+      // Order
+      return executeInTx(
+          () -> {
+            Order lockedOrder =
+                orderRepository
+                    .findByIdForUpdate(orderId)
+                    .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
 
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("orderId", order.getOrderCode());
-        payload.put("amount", order.getTotal());
-        payload.put("transId", payment.getTransactionId());
+            int recheckedStatus = lockedOrder.getStatus() != null ? lockedOrder.getStatus() : -1;
+            if (recheckedStatus == status) {
+              return convertToDTO(lockedOrder);
+            }
 
-        try {
-          momoService.refundPayment(payload);
-        } catch (Exception e) {
-          throw new RuntimeException("Hoàn tiền Momo thất bại " + e.getMessage(), e);
-        }
+            if (recheckedStatus == 4
+                || recheckedStatus == 5
+                || paymentRepository.existsByOrder_OrderCodeAndStatus(
+                    lockedOrder.getOrderCode(), 0)) {
+              throw new IllegalStateException(
+                  "Đơn hàng đã được hủy hoặc hoàn tiền bởi giao dịch khác; cần đối soát");
+            }
 
-        Payment refundPayment =
-            Payment.builder()
-                .order(order)
-                .paymethod("momo")
-                .amount(order.getTotal())
-                .transactionId(payment.getTransactionId())
-                .status(0)
-                .build();
+            if (!isValidAdminStatusTransition(recheckedStatus, status)) {
+              throw new IllegalStateException(
+                  "Trạng thái đơn hàng đã thay đổi trong lúc chờ hoàn tiền; cần đối soát");
+            }
 
-        paymentRepository.save(refundPayment);
-      }
+            if (recheckedStatus >= 0) {
+              restoreOrderStockLocked(lockedOrder);
+            }
+
+            paymentRepository.save(
+                Payment.builder()
+                    .order(lockedOrder)
+                    .paymethod("momo")
+                    .amount(lockedOrder.getTotal())
+                    .transactionId(prep.transactionId())
+                    .status(0)
+                    .build());
+
+            lockedOrder.setStatus(status);
+            Order updatedOrder = orderRepository.save(lockedOrder);
+            return convertToDTO(updatedOrder);
+          });
+    } finally {
+      momoService.releaseRefundGuard(prep.orderCode());
     }
-
-    order.setStatus(status);
-    Order updatedOrder = orderRepository.save(order);
-    return convertToDTO(updatedOrder);
   }
 
   // Order cho customer
@@ -545,14 +643,24 @@ public class OrderService {
     return totalQty != null ? totalQty : 0L;
   }
 
-  // Chạy mỗi 30 phút để xóa order status -1 chưa thanh toán quá 90 phút
+  // Chạy mỗi 30 phút để xóa order status -1 chưa thanh toán quá 90 phút.
+  // Khóa từng đơn hàng trước khi xóa để không xung đột với IPN MoMo vừa thanh toán thành công.
   @Scheduled(fixedRate = 30 * 60 * 1000)
   public void cleanupUnpaidOrders() {
     LocalDateTime cutoff = LocalDateTime.now().minusMinutes(90);
     List<Order> expiredOrders = orderRepository.findByStatusAndCreatedAtBefore(-1, cutoff);
 
-    if (!expiredOrders.isEmpty()) {
-      orderRepository.deleteAll(expiredOrders);
+    for (Order candidate : expiredOrders) {
+      executeInTx(
+          () -> {
+            Order locked = orderRepository.findByIdForUpdate(candidate.getId()).orElse(null);
+            if (locked != null
+                && Integer.valueOf(-1).equals(locked.getStatus())
+                && !paymentRepository.existsByOrder_Id(locked.getId())) {
+              orderRepository.delete(locked);
+            }
+            return null;
+          });
     }
   }
 }
