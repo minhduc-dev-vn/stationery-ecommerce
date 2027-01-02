@@ -56,6 +56,30 @@ export interface Brand {
   slug?: string;
 }
 
+export interface ProductImage {
+  id: string;
+  image: string;
+  createdAt?: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  slug: string;
+  saleUnit: string;
+  specification: string;
+  description?: string;
+  price: number;
+  discount: number;
+  stock: number;
+  status: number;
+  createdAt?: string;
+  brand?: Brand;
+  category?: Category;
+  totalSold?: number;
+  images: ProductImage[];
+}
+
 export interface Book {
   id: string;
   images: ImageBook[];

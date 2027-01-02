@@ -171,6 +171,9 @@ function MenuSide({ menuOpen, onToggleMenu }: Props) {
                     pathname === item.path ||
                     (item.path === "/admin/orders" &&
                       pathname.startsWith("/admin/order/")) ||
+                    (item.path === "/admin/products" &&
+                      (pathname === "/admin/add-product" ||
+                        pathname.startsWith("/admin/edit-product/"))) ||
                     (item.path === "/admin/categories" &&
                       (pathname === "/admin/add-category" ||
                         pathname.startsWith("/admin/edit-category/"))) ||

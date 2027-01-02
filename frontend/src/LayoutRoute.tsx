@@ -14,6 +14,9 @@ import EditCategoryPage from "./pages/admin/EditCategoryPage";
 import BrandPage from "./pages/admin/BrandPage";
 import AddBrandPage from "./pages/admin/AddBrandPage";
 import EditBrandPage from "./pages/admin/EditBrandPage";
+import ProductPage from "./pages/admin/ProductPage";
+import AddProductPage from "./pages/admin/AddProductPage";
+import EditProductPage from "./pages/admin/EditProductPage";
 import AdminPage from "./pages/admin/AdminPage";
 import AddAdminPage from "./pages/admin/AddAdminPage";
 import EditAdminPage from "./pages/admin/EditAdminPage";
@@ -220,7 +223,7 @@ function LayoutRoute() {
         }
       />
 
-      {/* Sản phẩm quản trị: ADMIN, SALES_STAFF, WAREHOUSE_STAFF (giao diện T06) */}
+      {/* Sản phẩm quản trị: xem cho ADMIN, SALES_STAFF, WAREHOUSE_STAFF; thêm/sửa CHỈ ADMIN */}
       <Route
         path="/admin/products"
         element={
@@ -229,15 +232,36 @@ function LayoutRoute() {
             allowedRoles={STAFF_ROLES}
             redirectPath="/admin/login"
           >
-            <AdminModulePlaceholder
-              title="Quản lý sản phẩm văn phòng phẩm"
-              description="Màn hình danh sách, thêm, sửa sản phẩm văn phòng phẩm (tên, đơn vị bán, quy cách, hình ảnh) sẽ được kết nối API /api/product trong bước T06. Phiên đăng nhập và phân quyền của bạn đã được xác thực hợp lệ."
-              targetPhase="T06"
-            />
+            <ProductPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/admin/add-product"
+        element={
+          <PrivateRoute
+            type="admin"
+            allowedRoles={[USER_ROLE.ADMIN]}
+            redirectPath="/admin/login"
+          >
+            <AddProductPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/admin/edit-product/:id"
+        element={
+          <PrivateRoute
+            type="admin"
+            allowedRoles={[USER_ROLE.ADMIN]}
+            redirectPath="/admin/login"
+          >
+            <EditProductPage />
           </PrivateRoute>
         }
       />
       <Route path="/admin/books" element={<Navigate to="/admin/products" replace />} />
+      <Route path="/admin/add-book" element={<Navigate to="/admin/add-product" replace />} />
 
       {/* Quản lý tồn kho: CHỈ ADMIN & WAREHOUSE_STAFF */}
       <Route
