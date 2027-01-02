@@ -2,9 +2,9 @@
 
 ![](docs/images/ui1.png)
 
-## Chạy Góc Bút (T03 – T06.2: Database, Backend, Xác thực, Tài khoản, Danh mục, Thương hiệu và Sản phẩm)
+## Chạy Góc Bút (T03 – T12: Toàn bộ hệ thống thương mại điện tử văn phòng phẩm)
 
-Từ mốc **T03.5**, backend Spring Boot trên nhánh `develop` đã chuyển sang mô hình văn phòng phẩm **Góc Bút** (`stationery_dev`, cổng `3308`). Từ mốc **T04**, backend hoàn thiện **Bearer JWT stateless**, phân quyền **4 vai trò** (`ADMIN`, `SALES_STAFF`, `WAREHOUSE_STAFF`, `CUSTOMER`) và kiểm soát quyền sở hữu. Từ mốc **T05.1 – T06.2**, frontend React đã kết nối với backend Góc Bút trên cổng **`5174`** (chạy song song với bản sách T01 tại `5173`), hoàn thiện xác thực 2 khu vực, phân quyền route/menu theo 4 vai trò, quản lý tài khoản, danh mục, thương hiệu, và **quản lý sản phẩm văn phòng phẩm & hình ảnh**. Xem chi tiết tại [docs/T03.5.md](docs/T03.5.md), [docs/T04.md](docs/T04.md), [docs/T05.1.md](docs/T05.1.md), [docs/T05.2.md](docs/T05.2.md), [docs/T06.1.md](docs/T06.1.md) và [docs/T06.2.md](docs/T06.2.md).
+Từ mốc **T03.5**, backend Spring Boot trên nhánh `develop` đã chuyển hoàn toàn sang mô hình văn phòng phẩm **Góc Bút** (`stationery_dev`, cổng `3308`). Từ **T04 – T12**, hệ thống đã hoàn thiện đầy đủ: **Bearer JWT stateless**, phân quyền **4 vai trò** (`ADMIN`, `SALES_STAFF`, `WAREHOUSE_STAFF`, `CUSTOMER`), quản lý tài khoản, danh mục, thương hiệu, sản phẩm & hình ảnh, tồn kho chuyên biệt, cửa hàng khách hàng (`/`, `/products/:slug`, `/product/:slug`, `/sale`), giỏ hàng (`/cart`), sổ địa chỉ (`/address`), đặt hàng COD & lịch sử đơn (`/checkout`, `/order`), tích hợp MoMo IPN & quản lý thanh toán (`/order-result`, `/admin/payments`), và Dashboard thống kê doanh thu + top bán chạy (`/admin/dashboard`). Xem chi tiết tại [docs/T03.5.md](docs/T03.5.md), [docs/T04.md](docs/T04.md), [docs/T05.1.md](docs/T05.1.md), [docs/T05.2.md](docs/T05.2.md), [docs/T06.1.md](docs/T06.1.md), [docs/T06.2.md](docs/T06.2.md), [docs/T06.3.md](docs/T06.3.md) và [docs/T07-T12.md](docs/T07-T12.md).
 
 ### 1. Khởi động MySQL Góc Bút (T03)
 
@@ -51,7 +51,7 @@ Khi hệ thống sẵn sàng:
 - Cửa hàng khách hàng Góc Bút: `http://localhost:5174` (`/login`, `/register`, `/account`).
 - Cổng quản trị & nhân viên Góc Bút: `http://localhost:5174/admin/login` (tài khoản demo T03 xem trong [docs/T03.md](docs/T03.md)).
 - [Danh mục đang bán](http://localhost:8081/api/category/active) trả 4 danh mục; [Thương hiệu](http://localhost:8081/api/brand/all) trả 3 thương hiệu; [Danh sách sản phẩm](http://localhost:8081/api/product/active) trả 12 sản phẩm văn phòng phẩm.
-- Kiểm thử backend trên H2 (từ `backend/`): `mvn spotless:check` và `mvn "-Dspring.profiles.active=test" test` (518/518 test đạt).
+- Kiểm thử backend trên H2 (từ `backend/`): `mvn spotless:check` và `mvn "-Dspring.profiles.active=test" test` (526/526 test đạt).
 - Kiểm tra frontend (từ `frontend/`): `npm test`, `npm run lint` và `npm run build`.
 - Các API bảo vệ yêu cầu header `Authorization: Bearer <jwt>` lấy từ `POST /api/auth/login` hoặc đăng ký mới tại `POST /api/auth/register` (chi tiết xem [docs/T04.md](docs/T04.md) và [docs/T05.1.md](docs/T05.1.md)).
 
