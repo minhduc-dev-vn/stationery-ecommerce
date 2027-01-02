@@ -14,6 +14,21 @@ export const STAFF_ROLES: readonly UserRoleCode[] = [
   USER_ROLE.WAREHOUSE_STAFF,
 ];
 
+export const STAFF_ROLE_OPTIONS: ReadonlyArray<{
+  code: UserRoleCode;
+  label: string;
+}> = [
+  { code: USER_ROLE.ADMIN, label: "Quản trị viên" },
+  { code: USER_ROLE.SALES_STAFF, label: "Nhân viên bán hàng" },
+  { code: USER_ROLE.WAREHOUSE_STAFF, label: "Nhân viên kho" },
+];
+
+export function getStatusLabel(status?: number | null): string {
+  if (status === 1) return "Hoạt động";
+  if (status === 0) return "Bị khóa";
+  return "Không xác định";
+}
+
 const TOKEN_STORAGE_KEYS: Record<AuthScope, string> = {
   client: "gocbut_token_client",
   admin: "gocbut_token_admin",
@@ -123,7 +138,7 @@ export function notifySessionExpired(scope: AuthScope, message?: string): void {
  */
 export function isScopedCacheKey(key: unknown, scope: AuthScope): boolean {
   if (Array.isArray(key) && key.length > 0) {
-    if (key[0] === "/api/auth/me") {
+    if (key[0] === "/api/auth/me" || key[0] === "/api/user/me") {
       return key[1] === scope;
     }
 

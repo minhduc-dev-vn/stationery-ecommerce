@@ -262,9 +262,11 @@ describe("httpClient origin validation & JWT isolation", () => {
     assert.equal(getAuthToken("client"), null);
     assert.equal(getAuthToken("admin"), "a-token");
 
-    // Kiểm tra lọc khóa SWR cache theo đúng scope
+    // Kiểm tra lọc khóa SWR cache theo đúng scope (bao gồm /api/user/me)
     assert.equal(isScopedCacheKey(["/api/auth/me", "client", "tok"], "client"), true);
     assert.equal(isScopedCacheKey(["/api/auth/me", "admin", "tok"], "client"), false);
+    assert.equal(isScopedCacheKey(["/api/user/me", "client", "u1"], "client"), true);
+    assert.equal(isScopedCacheKey(["/api/user/me", "admin", "a1"], "client"), false);
     assert.equal(isScopedCacheKey(["u1", "/api/cart/me"], "client"), true);
     assert.equal(isScopedCacheKey(["/api/address/me", "u1"], "client"), true);
     assert.equal(isScopedCacheKey(["/api/order/me?page=1", "u1"], "client"), true);
@@ -273,6 +275,8 @@ describe("httpClient origin validation & JWT isolation", () => {
 
     assert.equal(isScopedCacheKey(["/api/auth/me", "admin", "tok"], "admin"), true);
     assert.equal(isScopedCacheKey(["/api/auth/me", "client", "tok"], "admin"), false);
+    assert.equal(isScopedCacheKey(["/api/user/me", "admin", "a1"], "admin"), true);
+    assert.equal(isScopedCacheKey(["/api/user/me", "client", "u1"], "admin"), false);
     assert.equal(isScopedCacheKey("/api/order/statistics", "admin"), true);
     assert.equal(isScopedCacheKey("/api/order?page=1", "admin"), true);
     assert.equal(isScopedCacheKey("/api/payment?page=1", "admin"), true);

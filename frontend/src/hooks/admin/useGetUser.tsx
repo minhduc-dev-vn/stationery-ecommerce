@@ -1,12 +1,10 @@
-import axios from "axios";
 import useSWR from "swr";
+import { adminFetcher } from "../../api/httpClient";
 import type { User } from "../../types/type";
 
-const fetcher = (url: string) => axios.get(url).then((res) => res.data);
-
-export default function useGetUser(id: string) {
-  const url = id ? `${import.meta.env.VITE_BACKEND_URL}/api/user/${id}` : null;
-  const { data, error, isLoading, mutate } = useSWR<User>(url, fetcher, {
+export default function useGetUser(id?: string) {
+  const url = id ? `/api/user/${id}` : null;
+  const { data, error, isLoading, mutate } = useSWR<User>(url, adminFetcher, {
     shouldRetryOnError: false,
     revalidateOnFocus: false,
   });

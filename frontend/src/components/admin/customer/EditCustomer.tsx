@@ -1,39 +1,41 @@
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { Link, useNavigate, useParams } from "react-router-dom";
-
-import { validateEmail } from "../../../utils/validateEmail";
+import { getApiErrorMessage } from "../../../api/httpClient";
 import useGetUser from "../../../hooks/admin/useGetUser";
 import useUpdateUser from "../../../hooks/admin/useUpdateUser";
+import { USER_ROLE } from "../../../utils/auth";
+import { validateEmail } from "../../../utils/validateEmail";
+import Loading from "../../Loading";
+
+interface FormErrors {
+  fullname?: string;
+  email?: string;
+  password?: string;
+  status?: string;
+}
 
 function EditCustomer() {
   const navigate = useNavigate();
   const { id } = useParams();
 
-  const { user, isLoading, mutate } = useGetUser(id as string);
-  const { updateUser, isLoading: isLoadingUpdate } = useUpdateUser(
-    id as string
-  );
+  const { user, isLoading, mutate } = useGetUser(id);
+  const { updateUser, isLoading: isLoadingUpdate } = useUpdateUser(id || "");
 
   const [data, setData] = useState({
     fullname: "",
     email: "",
     password: "",
-    status: "",
+    status: "1",
   });
+  const [errors, setErrors] = useState<FormErrors>({});
 
   useEffect(() => {
     if (isLoading) return;
 
-    if (!user) {
-      toast.error("Khách hàng không tìm thấy");
-      navigate("/admin/customers");
-      return;
-    }
-
-    if (user.role !== 3) {
-      toast.error("Khách hàng không tìm thấy");
-      navigate("/admin/customers");
+    if (!user || user.role !== USER_ROLE.CUSTOMER) {
+      toast.error("Không tìm thấy tài khoản khách hàng.");
+      navigate("/admin/customers", { replace: true });
       return;
     }
 
@@ -41,7 +43,7 @@ function EditCustomer() {
       fullname: user.fullname || "",
       email: user.email || "",
       password: "",
-      status: user.status?.toString() || "",
+      status: user.status !== undefined ? user.status.toString() : "1",
     });
   }, [isLoading, user, navigate]);
 
@@ -53,121 +55,224 @@ function EditCustomer() {
       ...prev,
       [name]: name === "email" ? value.toLowerCase() : value,
     }));
+    setErrors((prev) => ({ ...prev, [name]: undefined }));
+  };
+
+  const validateForm = (): boolean => {
+    const nextErrors: FormErrors = {};
+    const fullname = data.fullname.trim().replace(/\s+/g, " ");
+    const email = data.email.trim().toLowerCase();
+
+    if (!fullname) {
+      nextErrors.fullname = "Vui lòng nhập họ tên khách hàng.";
+    } else if (fullname.length > 50) {
+      nextErrors.fullname = "Họ tên không được vượt quá 50 ký tự.";
+    }
+
+    if (!email) {
+      nextErrors.email = "Vui lòng nhập email.";
+    } else if (!validateEmail(email) || email.length > 100) {
+      nextErrors.email = "Email không đúng định dạng.";
+    }
+
+    if (data.password && data.password.length < 6) {
+      nextErrors.password = "Mật khẩu đặt lại phải có ít nhất 6 ký tự.";
+    }
+
+    if (data.status !== "0" && data.status !== "1") {
+      nextErrors.status = "Vui lòng chọn trạng thái hợp lệ.";
+    }
+
+    setErrors(nextErrors);
+    return Object.keys(nextErrors).length === 0;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoadingUpdate || !validateForm()) return;
 
-    if (!validateEmail(data.email)) {
-      toast.error("Email không hợp lệ");
-      mutate(undefined, true);
-      return;
-    }
-
-    if (data.password.trim().length < 6 && data.password) {
-      toast.error("Mật khẩu phải có ít nhất 6 ký tự");
-      return;
-    }
     try {
       await updateUser({
-        fullname: data.fullname.trim(),
-        email: data.email.trim(),
-        password: data.password.trim(),
+        fullname: data.fullname.trim().replace(/\s+/g, " "),
+        email: data.email.trim().toLowerCase(),
+        ...(data.password ? { password: data.password } : {}),
+        role: USER_ROLE.CUSTOMER,
         status: Number(data.status),
       });
 
-      setData((prev) => ({
-        ...prev,
-        password: "",
-      }));
-      mutate();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message);
-      mutate();
+      setData((prev) => ({ ...prev, password: "" }));
+      await mutate();
+      navigate("/admin/customers");
+    } catch (err) {
+      const msg = getApiErrorMessage(err, "Không thể cập nhật khách hàng.");
+      if (msg.toLowerCase().includes("email")) {
+        setErrors((prev) => ({ ...prev, email: msg }));
+      }
+      toast.error(msg);
+      await mutate();
     }
   };
 
+  if (isLoading && !user) {
+    return (
+      <div className="py-[40px] flex justify-center bg-[#F1F4F9] min-h-[calc(100vh-65px)]">
+        <Loading height={0} size={42} color="#C62028" thickness={4} />
+      </div>
+    );
+  }
+
   return (
-    <div className="py-[30px] sm:px-[25px] px-[15px] bg-[#F1F4F9] h-full">
-      <form className="flex flex-col gap-7 w-full" onSubmit={handleSubmit}>
-        <h2 className="text-[#74767d]">Chỉnh sửa khách hàng</h2>
+    <div className="py-[25px] sm:px-[25px] px-[15px] bg-[#F1F4F9] min-h-[calc(100vh-65px)]">
+      <form
+        className="flex flex-col gap-6 w-full max-w-3xl"
+        onSubmit={handleSubmit}
+        noValidate
+      >
+        <div>
+          <h2 className="text-xl font-bold text-[#4a4d55]">
+            Chỉnh sửa khách hàng
+          </h2>
+          <p className="text-xs text-gray-500 mt-1">
+            Cập nhật thông tin liên hệ, trạng thái hoặc đặt lại mật khẩu cho
+            khách hàng (không thể chuyển sang vai trò nhân viên).
+          </p>
+        </div>
 
-        <div className="flex gap-[25px] w-full flex-col">
-          <div className="md:p-[25px] p-[15px] bg-white rounded-md flex flex-col gap-[20px] w-full">
-            <h5 className="font-bold text-[#74767d]">Thông tin tài khoản</h5>
+        <div className="md:p-[25px] p-[16px] bg-white rounded-md border border-gray-200 flex flex-col gap-[18px] w-full">
+          <h5 className="font-bold text-[#4a4d55] border-b border-gray-100 pb-2">
+            Thông tin tài khoản
+          </h5>
 
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor="edit-customer-fullname"
+              className="text-[0.9rem] font-medium text-gray-700"
+            >
+              Họ và tên <span className="text-red-500">*</span>
+            </label>
+            <input
+              id="edit-customer-fullname"
+              type="text"
+              name="fullname"
+              maxLength={50}
+              value={data.fullname}
+              onChange={handleChange}
+              className={`border p-[8px_12px] text-[0.9rem] w-full outline-none rounded-sm ${
+                errors.fullname
+                  ? "border-red-500"
+                  : "border-gray-300 focus:border-gray-500"
+              }`}
+            />
+            {errors.fullname && (
+              <p className="text-xs text-red-600">{errors.fullname}</p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor="edit-customer-email"
+              className="text-[0.9rem] font-medium text-gray-700"
+            >
+              Email <span className="text-red-500">*</span>
+            </label>
+            <input
+              id="edit-customer-email"
+              type="email"
+              name="email"
+              maxLength={100}
+              value={data.email}
+              onChange={handleChange}
+              className={`border p-[8px_12px] text-[0.9rem] w-full outline-none rounded-sm ${
+                errors.email
+                  ? "border-red-500"
+                  : "border-gray-300 focus:border-gray-500"
+              }`}
+            />
+            {errors.email && (
+              <p className="text-xs text-red-600">{errors.email}</p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="flex flex-col gap-1">
-              <label htmlFor="" className="text-[0.9rem] font-medium">
-                Họ tên
-              </label>
-              <input
-                type="text"
-                name="fullname"
-                value={data.fullname}
-                onChange={handleChange}
-                required
-                className="border border-gray-300 p-[6px_10px] text-[0.9rem] w-full outline-none focus:border-gray-400  "
-              />
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <label htmlFor="" className="text-[0.9rem] font-medium">
-                Email
-              </label>
-              <input
-                type="email"
-                name="email"
-                value={data.email}
-                onChange={handleChange}
-                required
-                className="border border-gray-300 p-[6px_10px] text-[0.9rem] w-full outline-none focus:border-gray-400  "
-              />
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <label htmlFor="" className="text-[0.9rem] font-medium">
-                Mật khẩu mới
-              </label>
-              <input
-                type="password"
-                name="password"
-                value={data.password}
-                onChange={handleChange}
-                className="border border-gray-300 p-[6px_10px] text-[0.9rem] w-full outline-none focus:border-gray-400  "
-              />
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <label htmlFor="" className="text-[0.9rem] font-medium">
-                Tình trạng
+              <label
+                htmlFor="edit-customer-status"
+                className="text-[0.9rem] font-medium text-gray-700"
+              >
+                Trạng thái <span className="text-red-500">*</span>
               </label>
               <select
+                id="edit-customer-status"
                 name="status"
                 value={data.status}
                 onChange={handleChange}
-                required
-                className="border border-gray-300 p-[6px_10px] text-[0.9rem] w-full outline-none focus:border-gray-400  "
+                className={`border p-[8px_12px] text-[0.9rem] w-full outline-none rounded-sm bg-white ${
+                  errors.status
+                    ? "border-red-500"
+                    : "border-gray-300 focus:border-gray-500"
+                }`}
               >
-                <option value="">Chọn tình trạng</option>
-                <option value="1">Bình thường</option>
-                <option value="0">Bị chặn</option>
+                <option value="1">Hoạt động</option>
+                <option value="0">Bị khóa</option>
               </select>
+              {errors.status && (
+                <p className="text-xs text-red-600">{errors.status}</p>
+              )}
             </div>
+
+            <div className="flex flex-col gap-1">
+              <label className="text-[0.9rem] font-medium text-gray-700">
+                Vai trò
+              </label>
+              <input
+                type="text"
+                value="Khách hàng"
+                readOnly
+                className="border border-gray-200 bg-gray-50 text-gray-600 p-[8px_12px] text-[0.9rem] w-full outline-none rounded-sm cursor-not-allowed"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor="edit-customer-password"
+              className="text-[0.9rem] font-medium text-gray-700"
+            >
+              Đặt lại mật khẩu mới (tùy chọn)
+            </label>
+            <input
+              id="edit-customer-password"
+              type="password"
+              name="password"
+              autoComplete="new-password"
+              value={data.password}
+              onChange={handleChange}
+              placeholder="Để trống nếu giữ nguyên mật khẩu hiện tại"
+              className={`border p-[8px_12px] text-[0.9rem] w-full outline-none rounded-sm ${
+                errors.password
+                  ? "border-red-500"
+                  : "border-gray-300 focus:border-gray-500"
+              }`}
+            />
+            {errors.password && (
+              <p className="text-xs text-red-600">{errors.password}</p>
+            )}
           </div>
         </div>
 
-        <div className="flex justify-center gap-6">
+        <div className="flex justify-start gap-4">
           <button
             type="submit"
-            className="p-[6px_10px] bg-teal-500 text-white text-[0.9rem] font-medium text-center hover:bg-teal-600 rounded-sm"
+            disabled={isLoadingUpdate}
+            className="px-5 py-2 bg-[#C62028] hover:bg-[#a81a21] text-white text-[0.9rem] font-medium rounded-sm cursor-pointer disabled:opacity-60"
           >
-            {isLoadingUpdate ? "Đang cập nhật..." : "Cập nhật"}
+            {isLoadingUpdate ? "Đang cập nhật..." : "Lưu thay đổi"}
           </button>
           <Link
             to="/admin/customers"
-            className="p-[6px_10px] bg-red-500 text-white text-[0.9rem] text-center hover:bg-red-600 rounded-sm"
+            className="px-5 py-2 bg-gray-500 hover:bg-gray-600 text-white text-[0.9rem] font-medium rounded-sm"
           >
-            Trở về
+            Quay lại
           </Link>
         </div>
       </form>
