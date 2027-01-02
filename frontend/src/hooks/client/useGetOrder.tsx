@@ -1,19 +1,21 @@
-import axios from "axios";
 import useSWR from "swr";
-
-const fetcher = (url: string) => axios.get(url).then((res) => res.data);
+import { clientFetcher } from "../../api/httpClient";
+import type { Order } from "../../types/type";
 
 export default function useGetOrder(userId: string, orderCode: string) {
-  const url =
+  const key =
     userId && orderCode
-      ? `${
-          import.meta.env.VITE_BACKEND_URL
-        }/api/order/user/${userId}/${orderCode}`
+      ? ([`/api/order/me/${encodeURIComponent(orderCode)}`, userId] as const)
       : null;
-  const { data, error, isLoading, mutate } = useSWR<any>(url, fetcher, {
-    shouldRetryOnError: false,
-    revalidateOnFocus: false,
-  });
+
+  const { data, error, isLoading, mutate } = useSWR<Order>(
+    key,
+    ([endpoint]) => clientFetcher<Order>(endpoint),
+    {
+      shouldRetryOnError: false,
+      revalidateOnFocus: false,
+    }
+  );
 
   return {
     order: data,

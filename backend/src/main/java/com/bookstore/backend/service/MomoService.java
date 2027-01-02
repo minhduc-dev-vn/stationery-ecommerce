@@ -14,6 +14,10 @@ import com.bookstore.backend.repository.PaymentRepository;
 import com.bookstore.backend.repository.ProductRepository;
 import jakarta.persistence.EntityNotFoundException;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import javax.crypto.Mac;
@@ -27,25 +31,25 @@ import org.springframework.web.client.RestTemplate;
 @Service
 public class MomoService {
 
-  @Value("${momo.partnercode}")
+  @Value("${momo.partnercode:}")
   private String partnerCode;
 
-  @Value("${momo.accesskey}")
+  @Value("${momo.accesskey:}")
   private String accessKey;
 
-  @Value("${momo.secretkey}")
+  @Value("${momo.secretkey:}")
   private String secretKey;
 
-  @Value("${momo.url}")
+  @Value("${momo.url:https://test-payment.momo.vn/v2/gateway/api/create}")
   private String momoUrl;
 
-  @Value("${momo.redirect-url}")
+  @Value("${momo.redirect-url:http://localhost:8081/api/payment/momo/redirect}")
   private String redirectUrl;
 
-  @Value("${momo.ipn-url}")
+  @Value("${momo.ipn-url:http://localhost:8081/api/payment/momo/ipn}")
   private String ipnUrl;
 
-  @Value("${momo.refund-url}")
+  @Value("${momo.refund-url:https://test-payment.momo.vn/v2/gateway/api/refund}")
   private String refundUrl;
 
   private final OrderRepository orderRepository;
@@ -65,11 +69,29 @@ public class MomoService {
     this.paymentRepository = paymentRepository;
   }
 
+  private void requireMomoConfigured() {
+    if (partnerCode == null
+        || partnerCode.isBlank()
+        || accessKey == null
+        || accessKey.isBlank()
+        || secretKey == null
+        || secretKey.isBlank()) {
+      throw new IllegalStateException(
+          "Cổng thanh toán MoMo sandbox chưa được cấu hình thông tin kết nối (MOMO_PARTNERCODE/ACCESSKEY/SECRETKEY)");
+    }
+  }
+
   public MomoResponse createPayment(OrderDTO orderDTO) throws Exception {
+    requireMomoConfigured();
+    if (orderDTO == null || orderDTO.getTotal() == null || orderDTO.getTotal() < 1000L) {
+      throw new IllegalArgumentException(
+          "Số tiền thanh toán MoMo không hợp lệ (tối thiểu 1.000 VNĐ)");
+    }
+
     String requestId = UUID.randomUUID().toString();
     String orderId = orderDTO.getOrderCode();
     String amount = String.valueOf(orderDTO.getTotal());
-    String orderInfo = "Payment order " + orderId;
+    String orderInfo = "Thanh toan don hang Goc But " + orderId;
     String extraData = "";
 
     String rawSignature =
@@ -107,7 +129,7 @@ public class MomoService {
             .ipnUrl(ipnUrl)
             .extraData(extraData)
             .requestType("captureWallet")
-            .lang("en")
+            .lang("vi")
             .signature(signature)
             .build();
 
@@ -116,28 +138,55 @@ public class MomoService {
 
   @Transactional
   public boolean handleSuccessfulPayment(Map<String, Object> payload) throws Exception {
-    String orderId = (String) payload.get("orderId");
+    String orderId = payload != null ? String.valueOf(payload.get("orderId")) : null;
+    if (orderId == null || orderId.isBlank() || "null".equals(orderId)) {
+      throw new IllegalArgumentException("Mã đơn hàng MoMo không hợp lệ");
+    }
 
     Order order =
         orderRepository
             .findByOrderCode(orderId)
             .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
 
-    if (order.getStatus() != -1) return true;
+    // Idempotent: nếu đơn đã được xử lý trước đó thì không trừ kho hay tạo payment trùng lặp
+    if (!Integer.valueOf(-1).equals(order.getStatus())) {
+      return true;
+    }
 
+    // Đối chiếu số tiền MoMo báo về với tổng tiền đã chốt của đơn hàng
+    if (payload.get("amount") != null) {
+      long reportedAmount = Long.parseLong(String.valueOf(payload.get("amount")));
+      if (!Long.valueOf(reportedAmount).equals(order.getTotal())) {
+        throw new IllegalArgumentException(
+            "Số tiền thanh toán MoMo không khớp với giá trị đơn hàng");
+      }
+    }
+
+    // Khóa sản phẩm theo thứ tự ID cố định để tránh race condition trừ tồn kho âm
+    List<OrderDetail> sortedItems = new ArrayList<>(order.getItems());
+    sortedItems.sort(
+        Comparator.comparing(d -> d.getProduct() != null ? d.getProduct().getId() : ""));
+
+    List<Product> lockedProducts = new ArrayList<>(sortedItems.size());
     boolean enoughStock = true;
 
-    for (OrderDetail detail : order.getItems()) {
-      Product product = detail.getProduct();
-      if (detail.getQuantity() > product.getStock()) {
+    for (OrderDetail detail : sortedItems) {
+      Product product =
+          productRepository
+              .findByIdForUpdate(detail.getProduct().getId())
+              .orElseThrow(() -> new EntityNotFoundException("Sản phẩm không tìm thấy"));
+      lockedProducts.add(product);
+      if (!Integer.valueOf(1).equals(product.getStatus())
+          || product.getStock() == null
+          || detail.getQuantity() > product.getStock()) {
         enoughStock = false;
-        break;
       }
     }
 
     if (enoughStock) {
-      for (OrderDetail detail : order.getItems()) {
-        Product product = detail.getProduct();
+      for (int i = 0; i < sortedItems.size(); i++) {
+        OrderDetail detail = sortedItems.get(i);
+        Product product = lockedProducts.get(i);
         product.setStock(product.getStock() - detail.getQuantity());
         productRepository.save(product);
       }
@@ -168,6 +217,7 @@ public class MomoService {
   }
 
   public void refundPayment(Map<String, Object> payload) throws Exception {
+    requireMomoConfigured();
     String transId = String.valueOf(payload.get("transId"));
     String amount = String.valueOf(payload.get("amount"));
     String originalOrderId = String.valueOf(payload.get("orderId"));
@@ -175,7 +225,7 @@ public class MomoService {
     String refundOrderId = originalOrderId + "_REFUND_" + System.currentTimeMillis();
     String requestId = UUID.randomUUID().toString();
     String description =
-        "Hoàn tiền do một hoặc nhiều sản phẩm trong đơn hàng của bạn không đủ số lượng tồn kho";
+        "Hoàn tiền do một hoặc nhiều sản phẩm trong đơn hàng Góc Bút không đủ tồn kho hoặc đã hủy";
 
     String rawSignature =
         "accessKey="
@@ -203,14 +253,15 @@ public class MomoService {
             "amount", amount,
             "orderId", refundOrderId,
             "transId", transId,
-            "lang", "en",
+            "lang", "vi",
             "description", description,
             "signature", signature);
 
+    @SuppressWarnings("unchecked")
     Map<String, Object> response = restTemplate.postForObject(refundUrl, requestBody, Map.class);
 
     if (response != null && !"0".equals(String.valueOf(response.get("resultCode")))) {
-      throw new IllegalStateException("Hoàn tiền Momo thất bại " + response);
+      throw new IllegalStateException("Hoàn tiền MoMo thất bại: " + response);
     }
   }
 
@@ -224,39 +275,72 @@ public class MomoService {
   }
 
   public boolean validateSignature(Map<String, Object> payload) throws Exception {
-    String orderId = (String) payload.get("orderId");
-    String resultCode = String.valueOf(payload.get("resultCode"));
-    String transId = String.valueOf(payload.get("transId"));
+    if (payload == null
+        || secretKey == null
+        || secretKey.isBlank()
+        || accessKey == null
+        || accessKey.isBlank()
+        || partnerCode == null
+        || partnerCode.isBlank()) {
+      return false;
+    }
 
+    String signature =
+        payload.get("signature") != null ? String.valueOf(payload.get("signature")) : null;
+    if (signature == null || signature.isBlank()) {
+      return false;
+    }
+
+    String orderId = payload.get("orderId") != null ? String.valueOf(payload.get("orderId")) : "";
+    String resultCode =
+        payload.get("resultCode") != null ? String.valueOf(payload.get("resultCode")) : "";
+    String transId = payload.get("transId") != null ? String.valueOf(payload.get("transId")) : "";
+    String amount = payload.get("amount") != null ? String.valueOf(payload.get("amount")) : "";
+    String extraData =
+        payload.get("extraData") != null ? String.valueOf(payload.get("extraData")) : "";
+    String message = payload.get("message") != null ? String.valueOf(payload.get("message")) : "";
+    String orderInfo =
+        payload.get("orderInfo") != null ? String.valueOf(payload.get("orderInfo")) : "";
+    String orderType =
+        payload.get("orderType") != null ? String.valueOf(payload.get("orderType")) : "";
+    String payType = payload.get("payType") != null ? String.valueOf(payload.get("payType")) : "";
+    String requestId =
+        payload.get("requestId") != null ? String.valueOf(payload.get("requestId")) : "";
+    String responseTime =
+        payload.get("responseTime") != null ? String.valueOf(payload.get("responseTime")) : "";
+
+    // Chuẩn chữ ký IPN v2 chính thức của MoMo (sắp xếp theo thứ tự bảng chữ cái)
     String rawSignature =
-        "partnerCode="
-            + partnerCode
-            + "&accessKey="
+        "accessKey="
             + accessKey
-            + "&requestId="
-            + payload.get("requestId")
             + "&amount="
-            + payload.get("amount")
+            + amount
+            + "&extraData="
+            + extraData
+            + "&message="
+            + message
             + "&orderId="
             + orderId
             + "&orderInfo="
-            + payload.get("orderInfo")
+            + orderInfo
             + "&orderType="
-            + payload.get("orderType")
-            + "&transId="
-            + transId
+            + orderType
+            + "&partnerCode="
+            + partnerCode
+            + "&payType="
+            + payType
+            + "&requestId="
+            + requestId
+            + "&responseTime="
+            + responseTime
             + "&resultCode="
             + resultCode
-            + "&message="
-            + payload.get("message")
-            + "&responseTime="
-            + payload.get("responseTime")
-            + "&extraData="
-            + payload.get("extraData");
+            + "&transId="
+            + transId;
 
     String checkSignature = HmacSHA256(rawSignature, secretKey);
-    String signature = (String) payload.get("signature");
-
-    return checkSignature.equals(signature);
+    return MessageDigest.isEqual(
+        checkSignature.getBytes(StandardCharsets.UTF_8),
+        signature.getBytes(StandardCharsets.UTF_8));
   }
 }

@@ -242,14 +242,16 @@ class OrderIntegrationTest {
         .andExpect(jsonPath("$.items[0].price").value(10000))
         .andExpect(jsonPath("$.items[0].discount").value(1000));
 
-    // Chuyển trạng thái sang 3 (Giao thành công) và kiểm tra doanh thu/số lượng bán bằng ADMIN
-    mockMvc
-        .perform(
-            put("/api/order/{id}", orderId)
-                .header("Authorization", adminBearer)
-                .param("status", "3"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.status").value(3));
+    // Chuyển trạng thái tuần tự 0 -> 1 -> 2 -> 3 (Giao thành công) theo máy trạng thái T09
+    for (int nextStatus : new int[] {1, 2, 3}) {
+      mockMvc
+          .perform(
+              put("/api/order/{id}", orderId)
+                  .header("Authorization", adminBearer)
+                  .param("status", String.valueOf(nextStatus)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.status").value(nextStatus));
+    }
 
     mockMvc
         .perform(get("/api/order/statistics").header("Authorization", adminBearer))

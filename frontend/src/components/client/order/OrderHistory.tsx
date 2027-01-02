@@ -1,10 +1,46 @@
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import Image from "../../Image";
-import Loading from "../../Loading";
 import { CiCalendar } from "react-icons/ci";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import useGetOrders from "../../../hooks/client/useGetOrders";
 import useGetCurrentUser from "../../../hooks/useGetCurrentUser";
+import {
+  FALLBACK_PRODUCT_IMAGE,
+  formatVnd,
+  resolveProductImageUrl,
+} from "../../../utils/productUtils";
+import Image from "../../Image";
+import Loading from "../../Loading";
 import Pagination from "../Pagination";
+
+const STATUS_OPTIONS = [
+  { status: "", name: "Tất cả" },
+  { status: "0", name: "Chờ xác nhận" },
+  { status: "1", name: "Đã xác nhận" },
+  { status: "2", name: "Đang giao" },
+  { status: "3", name: "Giao thành công" },
+  { status: "4", name: "Đã hủy" },
+  { status: "5", name: "Đã trả hàng" },
+];
+
+const getStatusBadge = (status: number) => {
+  switch (status) {
+    case -1:
+      return { label: "Chờ thanh toán", cls: "text-amber-700 bg-amber-50 border-amber-200" };
+    case 0:
+      return { label: "Chờ xác nhận", cls: "text-blue-700 bg-blue-50 border-blue-200" };
+    case 1:
+      return { label: "Đã xác nhận", cls: "text-indigo-700 bg-indigo-50 border-indigo-200" };
+    case 2:
+      return { label: "Đang giao", cls: "text-purple-700 bg-purple-50 border-purple-200" };
+    case 3:
+      return { label: "Giao thành công", cls: "text-emerald-700 bg-emerald-50 border-emerald-200" };
+    case 4:
+      return { label: "Đã hủy", cls: "text-red-700 bg-red-50 border-red-200" };
+    case 5:
+      return { label: "Đã trả hàng", cls: "text-rose-700 bg-rose-50 border-rose-200" };
+    default:
+      return { label: "Không xác định", cls: "text-gray-600 bg-gray-100 border-gray-200" };
+  }
+};
 
 function OrderHistory() {
   const [searchParams] = useSearchParams();
@@ -12,41 +48,33 @@ function OrderHistory() {
   const { user } = useGetCurrentUser("client");
   const { orders, isLoading, totalItems, totalPages, currentPage } =
     useGetOrders(user?.id || "");
-  const array = [
-    { status: "", name: "Tất cả" },
-    { status: 0, name: "Chờ xác nhận" },
-    { status: 1, name: "Xác nhận" },
-    { status: 2, name: "Đang giao" },
-    { status: 3, name: "Giao thành công" },
-    { status: 4, name: "Đã hủy" },
-    { status: 5, name: "Trả hàng" },
-  ];
 
   const handleStatusChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const status = e.target.value;
     const params = new URLSearchParams(searchParams.toString());
-
-    if (!isNaN(Number(status))) {
+    if (status !== "") {
       params.set("status", status);
     } else {
       params.delete("status");
     }
-
     params.set("page", "1");
     navigate(`?${params.toString()}`);
   };
 
   return (
     <div className="w-full max-w-full flex-1 sm:px-[15px] px-[10px]">
-      <div className="flex justify-between items-center mb-[20px]">
-        <h2>Đơn hàng</h2>
+      <div className="flex justify-between items-center mb-[20px] flex-wrap gap-3">
+        <h2 className="text-xl font-bold text-gray-900">
+          Đơn hàng của tôi ({totalItems})
+        </h2>
 
         <select
+          aria-label="Lọc trạng thái đơn hàng"
           onChange={handleStatusChange}
           value={searchParams.get("status") ?? ""}
-          className="bg-gray-50 border border-gray-300 text-gray-900 text-[0.9rem] rounded-sm block p-2 outline-0"
+          className="bg-white border border-gray-300 text-gray-900 text-sm rounded-sm px-3 py-2 outline-0"
         >
-          {array.map((item) => (
+          {STATUS_OPTIONS.map((item) => (
             <option value={item.status} key={item.status}>
               {item.name}
             </option>
@@ -56,133 +84,132 @@ function OrderHistory() {
 
       <div className="flex gap-5 flex-col">
         {isLoading ? (
-          <Loading height={60} size={50} color="black" thickness={3} />
+          <Loading height={60} size={42} color="#C62028" thickness={3} />
         ) : orders.length > 0 ? (
-          orders.map((order) => (
-            <div className="border border-gray-300 px-[15px]" key={order.id}>
-              <div className="space-y-[10px] py-[15px] border-b border-gray-300">
-                <div className="flex justify-between flex-wrap gap-[10px]">
-                  <h5 className="font-semibold">Order {order.orderCode}</h5>
+          orders.map((order) => {
+            const badge = getStatusBadge(order.status);
+            return (
+              <div
+                className="bg-white border border-gray-200 rounded-md px-4 sm:px-5"
+                key={order.id}
+              >
+                <div className="py-3.5 border-b border-gray-100 flex justify-between items-center flex-wrap gap-2">
+                  <div>
+                    <h5 className="font-bold text-gray-900">
+                      Đơn hàng #{order.orderCode}
+                    </h5>
+                    <div className="text-xs text-gray-500 flex items-center gap-1.5 mt-0.5">
+                      <CiCalendar size={15} />
+                      <span>
+                        {new Date(order.createdAt).toLocaleString("vi-VN", {
+                          year: "numeric",
+                          month: "2-digit",
+                          day: "2-digit",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                      <span>•</span>
+                      <span className="uppercase font-medium">
+                        {order.paymethod}
+                      </span>
+                    </div>
+                  </div>
 
-                  <p
-                    className={`font-medium ${
-                      order.status === 0
-                        ? "text-gray-500"
-                        : order.status === 1
-                        ? "text-gray-500"
-                        : order.status === 2
-                        ? "text-gray-500"
-                        : order.status === 3
-                        ? "text-green-600"
-                        : order.status === 4
-                        ? "text-red-500"
-                        : order.status === 5
-                        ? "text-red-500"
-                        : "text-gray-500"
-                    }`}
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${badge.cls}`}
                   >
-                    {order.status === 0
-                      ? "Chờ xác nhận"
-                      : order.status === 1
-                      ? "Xác nhận"
-                      : order.status === 2
-                      ? "Đang giao"
-                      : order.status === 3
-                      ? "Giao thành công"
-                      : order.status === 4
-                      ? "Đã hủy"
-                      : order.status === 5
-                      ? "Trả hàng"
-                      : ""}
-                  </p>
-                </div>
-
-                <div className="text-gray-500 font-medium flex items-center gap-1">
-                  <CiCalendar size={18} />{" "}
-                  <span>
-                    {new Date(order.createdAt).toLocaleString("vi-VN", {
-                      year: "numeric",
-                      month: "2-digit",
-                      day: "2-digit",
-                    })}
+                    {badge.label}
                   </span>
                 </div>
-              </div>
 
-              {order.items.map((item, index) => (
-                <div
-                  key={index}
-                  className="relative py-[15px] border-b border-gray-300 w-full"
-                >
-                  <Link to={`/order/${order.orderCode}`}>
-                    <div className="flex items-center gap-[10px] w-full">
-                      <div className="w-[120px] h-[120px] overflow-hidden">
-                        <Image
-                          source={`${import.meta.env.VITE_BACKEND_URL}${
-                            item.images[0]
-                          }`}
-                          alt={item.title}
-                          className={"w-full h-full object-contain"}
-                          loading="lazy"
-                        />
-                      </div>
-
-                      <div className="space-y-[15px]">
-                        <div className="flex gap-[10px] flex-wrap">
-                          <h5 className="font-medium">{item.title}</h5>
-                          <span>x{item.quantity}</span>
+                <div className="divide-y divide-gray-100">
+                  {order.items.map((item, index) => {
+                    const effectivePrice = Math.max(
+                      0,
+                      item.price - (item.discount || 0)
+                    );
+                    const imgUrl = resolveProductImageUrl(item.images?.[0]);
+                    return (
+                      <Link
+                        key={`${order.id}-${item.productId}-${index}`}
+                        to={`/order/${order.orderCode}`}
+                        className="py-3.5 flex items-center gap-3.5 hover:bg-gray-50/70 transition-colors"
+                      >
+                        <div className="w-16 h-16 rounded border border-gray-200 overflow-hidden bg-white shrink-0">
+                          <img
+                            src={imgUrl}
+                            alt={item.name}
+                            onError={(e) => {
+                              const el = e.currentTarget;
+                              if (!el.src.endsWith(FALLBACK_PRODUCT_IMAGE)) {
+                                el.src = FALLBACK_PRODUCT_IMAGE;
+                              }
+                            }}
+                            className="w-full h-full object-cover"
+                          />
                         </div>
 
-                        <div className="flex gap-[10px] flex-wrap font-medium">
-                          {item.discount > 0 ? (
-                            <>
-                              <del>{item.price.toLocaleString("vi-VN")}₫</del>
-                              <span className="font-medium text-[#C62028]">
-                                {(item.price - item.discount).toLocaleString(
-                                  "vi-VN"
-                                )}
-                                ₫
-                              </span>
-                            </>
-                          ) : (
-                            <span className="font-medium text-[#C62028]">
-                              {item.price.toLocaleString("vi-VN")} ₫
+                        <div className="flex-1 min-w-0">
+                          <p className="font-semibold text-gray-900 text-sm truncate">
+                            {item.name}
+                          </p>
+                          <p className="text-xs text-gray-500 mt-0.5">
+                            {item.quantity} {item.saleUnit} •{" "}
+                            {item.specification}
+                          </p>
+                          <div className="flex items-center gap-2 mt-1 text-sm">
+                            <span className="font-semibold text-[#C62028]">
+                              {formatVnd(effectivePrice)} / {item.saleUnit}
                             </span>
-                          )}
+                            {item.discount > 0 && (
+                              <del className="text-xs text-gray-400">
+                                {formatVnd(item.price)}
+                              </del>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  </Link>
+                      </Link>
+                    );
+                  })}
                 </div>
-              ))}
 
-              <div className="py-[15px]">
-                <div className="flex justify-between items-center flex-wrap gap-[10px]">
-                  <h5 className="font-medium">
-                    Tổng tiền: {order.total.toLocaleString("vi-VN")}₫
-                  </h5>
+                <div className="py-3.5 border-t border-gray-100 flex justify-between items-center flex-wrap gap-2">
+                  <p className="text-sm font-semibold text-gray-800">
+                    Tổng thanh toán:{" "}
+                    <span className="text-base font-bold text-[#C62028]">
+                      {formatVnd(order.total)}
+                    </span>
+                  </p>
 
                   <Link
                     to={`/order/${order.orderCode}`}
-                    className="text-white text-[0.9rem] font-medium px-[10px] py-[6px] bg-[#C62028]"
+                    className="text-white text-xs sm:text-sm font-medium px-3.5 py-1.5 rounded-sm bg-[#C62028] hover:bg-[#a91a21]"
                   >
                     Xem chi tiết
                   </Link>
                 </div>
               </div>
-            </div>
-          ))
+            );
+          })
         ) : (
-          <div className="flex justify-center items-center h-[60vh]">
-            <div className="flex flex-col justify-center items-center gap-[15px]">
+          <div className="flex justify-center items-center h-[50vh] bg-white border border-gray-200 rounded-md">
+            <div className="flex flex-col justify-center items-center gap-3">
               <Image
-                source={"/assets/empty-order.png"}
-                alt={""}
-                className={"w-[120px]"}
+                source="/assets/empty-order.png"
+                alt=""
+                className="w-[100px]"
                 loading="eager"
               />
-
-              <h4>Không có đơn hàng nào</h4>
+              <h4 className="font-semibold text-gray-700">
+                Chưa có đơn hàng nào
+              </h4>
+              <Link
+                to="/products/all"
+                className="px-4 py-2 bg-[#C62028] text-white text-sm font-medium rounded-sm"
+              >
+                Mua sắm ngay
+              </Link>
             </div>
           </div>
         )}

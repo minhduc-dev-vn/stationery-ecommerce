@@ -118,7 +118,7 @@ class OrderService_CreateOrderTest {
   @Test
   void testCreateOrder_ProductNotFound() {
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(productRepository.findById("p1")).thenReturn(Optional.empty());
+    when(productRepository.findByIdForUpdate("p1")).thenReturn(Optional.empty());
 
     try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
       mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
@@ -132,7 +132,7 @@ class OrderService_CreateOrderTest {
   void testCreateOrder_HiddenProductRejected() {
     product.setStatus(0);
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
+    when(productRepository.findByIdForUpdate("p1")).thenReturn(Optional.of(product));
 
     try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
       mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
@@ -146,7 +146,7 @@ class OrderService_CreateOrderTest {
     product.setStock(5);
     itemRequest.setQuantity(10); // trong giới hạn 1..15 nhưng vượt tồn kho 5
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
+    when(productRepository.findByIdForUpdate("p1")).thenReturn(Optional.of(product));
 
     try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
       mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
@@ -160,7 +160,7 @@ class OrderService_CreateOrderTest {
   void testCreateOrder_MaxQuantity15Allowed() {
     itemRequest.setQuantity(15);
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
+    when(productRepository.findByIdForUpdate("p1")).thenReturn(Optional.of(product));
     when(cartRepository.findByUserId("u1")).thenReturn(Optional.empty());
     when(orderRepository.save(any()))
         .thenAnswer(
@@ -202,7 +202,7 @@ class OrderService_CreateOrderTest {
             CreateOrderItemRequest.builder().productId("p1").quantity(8).build()));
 
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
+    when(productRepository.findByIdForUpdate("p1")).thenReturn(Optional.of(product));
     when(cartRepository.findByUserId("u1")).thenReturn(Optional.empty());
     when(orderRepository.save(any()))
         .thenAnswer(
@@ -265,7 +265,7 @@ class OrderService_CreateOrderTest {
     itemRequest.setQuantity(3);
 
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
+    when(productRepository.findByIdForUpdate("p1")).thenReturn(Optional.of(product));
 
     try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
       mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
@@ -280,7 +280,7 @@ class OrderService_CreateOrderTest {
     Cart cart = Cart.builder().id("c1").user(user).build();
 
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
+    when(productRepository.findByIdForUpdate("p1")).thenReturn(Optional.of(product));
     when(cartRepository.findByUserId("u1")).thenReturn(Optional.of(cart));
     when(orderRepository.save(any()))
         .thenAnswer(
@@ -310,7 +310,7 @@ class OrderService_CreateOrderTest {
   @Test
   void testCreateOrder_CalculateTotalFromDatabasePriceCorrectly() {
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
-    when(productRepository.findById("p1")).thenReturn(Optional.of(product));
+    when(productRepository.findByIdForUpdate("p1")).thenReturn(Optional.of(product));
     when(cartRepository.findByUserId("u1")).thenReturn(Optional.empty());
     when(orderRepository.save(any()))
         .thenAnswer(

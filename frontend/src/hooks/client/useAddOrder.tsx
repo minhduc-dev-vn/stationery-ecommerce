@@ -1,24 +1,30 @@
-import axios from "axios";
 import { useState } from "react";
-import type { OrderAdd } from "../../types/type";
+import { useSWRConfig } from "swr";
+import { clientApi } from "../../api/httpClient";
+import type { Order, OrderAdd } from "../../types/type";
 
-export default function useAddOrder(userId: string) {
+export default function useAddOrder() {
+  const { mutate } = useSWRConfig();
   const [isLoading, setIsLoading] = useState(false);
 
-  const addOrder = async (data: OrderAdd) => {
+  const addOrder = async (data: OrderAdd): Promise<Order | undefined> => {
     if (!data) {
-      return;
+      return undefined;
     }
     setIsLoading(true);
     try {
-      const url = `${
-        import.meta.env.VITE_BACKEND_URL
-      }/api/order/user/${userId}`;
-      const res = await axios.post(url, data);
+      const res = await clientApi.post<Order>("/api/order/me", data);
+      await mutate(
+        (key) =>
+          (Array.isArray(key) &&
+            key.some(
+              (part) =>
+                typeof part === "string" &&
+                (part === "/api/cart/me" || part.startsWith("/api/order/me"))
+            )) ||
+          (typeof key === "string" && key.startsWith("/api/product"))
+      );
       return res.data;
-    } catch (err) {
-      console.error("Lỗi:", err);
-      throw err;
     } finally {
       setIsLoading(false);
     }

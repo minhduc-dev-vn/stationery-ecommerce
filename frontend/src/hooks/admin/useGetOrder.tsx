@@ -1,12 +1,10 @@
-import axios from "axios";
 import useSWR from "swr";
+import { adminFetcher } from "../../api/httpClient";
 import type { Order } from "../../types/type";
 
-const fetcher = (url: string) => axios.get(url).then((res) => res.data);
-
 export default function useGetOrder(id: string) {
-  const url = id ? `${import.meta.env.VITE_BACKEND_URL}/api/order/${id}` : null;
-  const { data, error, isLoading, mutate } = useSWR<Order>(url, fetcher, {
+  const url = id ? `/api/order/${id}` : null;
+  const { data, error, isLoading, mutate } = useSWR<Order>(url, adminFetcher, {
     shouldRetryOnError: false,
     revalidateOnFocus: false,
   });

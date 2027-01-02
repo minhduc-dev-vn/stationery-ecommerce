@@ -198,9 +198,11 @@ public class SecurityConfig {
                     .hasAnyRole(admin, sales)
                     .requestMatchers(HttpMethod.POST, "/api/payment/momo/qr/*")
                     .hasRole(customer)
-                    // Redirect trình duyệt từ MoMo (T04 vô hiệu hóa cập nhật thanh toán, hoàn thiện
-                    // IPN tại T10)
+                    // Redirect trình duyệt & IPN server-to-server từ MoMo (IPN xác minh chữ ký
+                    // HMAC-SHA256)
                     .requestMatchers(HttpMethod.GET, "/api/payment/momo/redirect")
+                    .permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/payment/momo/ipn")
                     .permitAll()
                     // Mặc định từ chối mọi endpoint chưa khai báo
                     .anyRequest()

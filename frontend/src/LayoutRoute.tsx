@@ -2,10 +2,15 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import LoginPage from "./pages/client/LoginPage";
 import RegisterPage from "./pages/client/RegisterPage";
 import HomePage from "./pages/client/HomePage";
+import ProductCategoryPage from "./pages/client/ProductCategoryPage";
+import ProductSalePage from "./pages/client/ProductSalePage";
+import ProductDetailPage from "./pages/client/ProductDetailPage";
 import AccountPage from "./pages/client/AccountPage";
 import AddressPage from "./pages/client/AddressPage";
 import OrderPage from "./pages/client/OrderPage";
 import OrderDetailPage from "./pages/client/OrderDetailPage";
+import CartPage from "./pages/client/CartPage";
+import CheckoutPage from "./pages/client/CheckoutPage";
 import LoginAdminPage from "./pages/admin/LoginAdminPage";
 import AccountAdminPage from "./pages/admin/AccountAdminPage";
 import CategoryPage from "./pages/admin/CategoryPage";
@@ -31,7 +36,6 @@ import OrderDetailAdminPage from "./pages/admin/OrderDetailAdminPage";
 import DashboardPage from "./pages/admin/DashboardPage";
 import OrderResultPage from "./pages/client/OrderResultPage";
 import PaymentPage from "./pages/admin/PaymentPage";
-import ClientModulePlaceholder from "./components/client/ClientModulePlaceholder";
 import { STAFF_ROLES, USER_ROLE } from "./utils/auth";
 
 function LayoutRoute() {
@@ -56,37 +60,10 @@ function LayoutRoute() {
         }
       />
 
-      {/* Các trang danh mục / sản phẩm khách hàng tạm giữ chỗ chờ chuyển đổi T07 */}
-      <Route
-        path="/products/:slug"
-        element={
-          <ClientModulePlaceholder
-            title="Danh mục sản phẩm văn phòng phẩm"
-            description="Trang danh sách, lọc giá và tìm kiếm sản phẩm văn phòng phẩm Góc Bút sẽ được chuyển đổi sang API /api/product trong bước T07."
-            targetPhase="T07"
-          />
-        }
-      />
-      <Route
-        path="/product/:slug"
-        element={
-          <ClientModulePlaceholder
-            title="Chi tiết sản phẩm văn phòng phẩm"
-            description="Trang chi tiết sản phẩm Góc Bút (đơn vị bán, quy cách, tồn kho) sẽ được hoàn thiện trong bước T07."
-            targetPhase="T07"
-          />
-        }
-      />
-      <Route
-        path="/sale"
-        element={
-          <ClientModulePlaceholder
-            title="Sản phẩm văn phòng phẩm khuyến mãi"
-            description="Trang danh sách sản phẩm giảm giá Góc Bút sẽ được kết nối API /api/product/active/discount trong bước T07."
-            targetPhase="T07"
-          />
-        }
-      />
+      {/* Danh mục, tìm kiếm, khuyến mãi và chi tiết sản phẩm văn phòng phẩm (T07) */}
+      <Route path="/products/:slug" element={<ProductCategoryPage />} />
+      <Route path="/product/:slug" element={<ProductDetailPage />} />
+      <Route path="/sale" element={<ProductSalePage />} />
       <Route path="/books/:slug" element={<Navigate to="/products/all" replace />} />
       <Route path="/book/:slug" element={<Navigate to="/products/all" replace />} />
 
@@ -147,11 +124,7 @@ function LayoutRoute() {
             allowedRoles={[USER_ROLE.CUSTOMER]}
             redirectPath="/login"
           >
-            <ClientModulePlaceholder
-              title="Giỏ hàng văn phòng phẩm"
-              description="Giao diện giỏ hàng đồng bộ quy cách và đơn vị bán Góc Bút sẽ được hoàn thiện trong bước T08."
-              targetPhase="T08"
-            />
+            <CartPage />
           </PrivateRoute>
         }
       />
@@ -163,11 +136,7 @@ function LayoutRoute() {
             allowedRoles={[USER_ROLE.CUSTOMER]}
             redirectPath="/login"
           >
-            <ClientModulePlaceholder
-              title="Đặt hàng & Thanh toán"
-              description="Luồng đặt hàng COD và thanh toán MoMo sandbox sẽ được hoàn thiện trong các bước T09 và T10."
-              targetPhase="T09 – T10"
-            />
+            <CheckoutPage />
           </PrivateRoute>
         }
       />

@@ -7,6 +7,8 @@ import com.bookstore.backend.service.MomoService;
 import com.bookstore.backend.service.OrderService;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
@@ -52,5 +54,24 @@ public class MomoController {
     }
 
     return ResponseEntity.status(302).header("Location", redirectUrl).build();
+  }
+
+  /**
+   * IPN server-to-server từ cổng thanh toán MoMo (T10): xác minh chữ ký HMAC-SHA256 trước khi trừ
+   * tồn kho, ghi nhận Payment và chuyển trạng thái đơn từ -1 sang 0.
+   */
+  @PostMapping("/ipn")
+  public ResponseEntity<?> handleIpn(@RequestBody(required = false) Map<String, Object> payload)
+      throws Exception {
+    if (payload == null || !momoService.validateSignature(payload)) {
+      throw new IllegalArgumentException("Chữ ký xác thực MoMo IPN không hợp lệ");
+    }
+
+    String resultCode = String.valueOf(payload.get("resultCode"));
+    if ("0".equals(resultCode)) {
+      momoService.handleSuccessfulPayment(new HashMap<>(payload));
+    }
+
+    return ResponseEntity.noContent().build();
   }
 }

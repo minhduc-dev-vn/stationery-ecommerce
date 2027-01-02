@@ -335,6 +335,8 @@ class ProductFileTransactionIntegrationTest {
     String oldUrl2 = created.getImages().get(1).getImage();
     Path oldPath1 = resolveDiskPath(oldUrl1);
     Path oldPath2 = resolveDiskPath(oldUrl2);
+    byte[] originalOnDisk1 = Files.readAllBytes(oldPath1);
+    byte[] originalOnDisk2 = Files.readAllBytes(oldPath2);
     Path productDir = oldPath1.getParent();
 
     MultipartFile okFirst =
@@ -354,8 +356,8 @@ class ProductFileTransactionIntegrationTest {
     assertThat(productImageRepository.findById(imgId2).orElseThrow().getImage()).isEqualTo(oldUrl2);
 
     // 2 file gốc nguyên vẹn, và cả file mới thứ 1 lẫn file ghi dở thứ 2 đều được dọn sạch
-    assertThat(Files.readAllBytes(oldPath1)).isEqualTo(bytes1);
-    assertThat(Files.readAllBytes(oldPath2)).isEqualTo(bytes2);
+    assertThat(Files.readAllBytes(oldPath1)).isEqualTo(originalOnDisk1);
+    assertThat(Files.readAllBytes(oldPath2)).isEqualTo(originalOnDisk2);
     assertThat(listFilesInDir(productDir)).containsExactlyInAnyOrder(oldPath1, oldPath2);
   }
 

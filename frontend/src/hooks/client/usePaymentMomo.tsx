@@ -1,22 +1,28 @@
-import axios from "axios";
 import { useState } from "react";
+import { clientApi } from "../../api/httpClient";
+
+export interface MomoCreateResponse {
+  payUrl?: string;
+  qrCodeUrl?: string;
+  resultCode?: number;
+  message?: string;
+}
 
 export default function usePaymentMomo() {
   const [isLoading, setIsLoading] = useState(false);
-  const createPaymentMomo = async (orderCode: string) => {
+
+  const createPaymentMomo = async (
+    orderCode: string
+  ): Promise<MomoCreateResponse | undefined> => {
     if (!orderCode) {
-      return;
+      return undefined;
     }
     setIsLoading(true);
     try {
-      const url = `${
-        import.meta.env.VITE_BACKEND_URL
-      }/api/payment/momo/qr/${orderCode}`;
-      const res = await axios.post(url);
+      const res = await clientApi.post<MomoCreateResponse>(
+        `/api/payment/momo/qr/${encodeURIComponent(orderCode)}`
+      );
       return res.data;
-    } catch (err) {
-      console.error("Lỗi:", err);
-      throw err;
     } finally {
       setIsLoading(false);
     }

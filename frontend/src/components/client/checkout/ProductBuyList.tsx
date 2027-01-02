@@ -32,7 +32,7 @@ function ProductBuyList({ productsInCart }: Props) {
           </div>
 
           <div className="flex w-full flex-col my-auto gap-[5px]">
-            <span className="font-semibold">{item.title}</span>
+            <span className="font-semibold">{item.name}</span>
 
             {item.discount > 0 ? (
               <div className="flex items-center gap-[8px] text-[0.9rem]">

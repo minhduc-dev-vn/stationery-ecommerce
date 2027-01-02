@@ -34,11 +34,15 @@ function Order() {
     useUpdateStatusOrder();
 
   const handleUpdateStatus = async (id: string, status: number) => {
-    if (!id && !status) {
+    if (!id || Number.isNaN(status)) {
       return;
     }
-    await updateStatusOrder(id, status);
-    mutate();
+    try {
+      await updateStatusOrder(id, status);
+      mutate();
+    } catch {
+      mutate();
+    }
   };
 
   const array = [
@@ -202,7 +206,10 @@ function Order() {
                       className="border border-gray-300 p-[6px_10px] text-[0.9rem] outline-none focus:border-gray-400  "
                     >
                       {order.status === -1 && (
-                        <option value="-1">Chờ thanh toán</option>
+                        <>
+                          <option value="-1">Chờ thanh toán</option>
+                          <option value="4">Hủy</option>
+                        </>
                       )}
                       {order.status === 0 && (
                         <>

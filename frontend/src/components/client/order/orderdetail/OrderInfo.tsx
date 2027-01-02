@@ -1,98 +1,131 @@
-import Image from "../../../Image";
-import Loading from "../../../Loading";
 import { LuArchive, LuCheck, LuStar, LuTruck } from "react-icons/lu";
 import { RiArrowLeftSLine } from "react-icons/ri";
 import { TbCancel } from "react-icons/tb";
 import { Link } from "react-router-dom";
+import useCancelOrder from "../../../../hooks/client/useCancelOrder";
 import type { Order } from "../../../../types/type";
+import {
+  FALLBACK_PRODUCT_IMAGE,
+  formatVnd,
+  resolveProductImageUrl,
+} from "../../../../utils/productUtils";
+import Loading from "../../../Loading";
 
 type Props = {
-  order: Order;
+  order?: Order;
   isLoading: boolean;
+  onMutate?: () => void;
 };
 
-function OrderInfo({ order, isLoading }: Props) {
+function OrderInfo({ order, isLoading, onMutate }: Props) {
+  const { cancelOrder, isLoading: isCancelling } = useCancelOrder();
+
   const steps = [
-    { label: "Chờ xác nhận", icon: <LuArchive size={24} /> },
-    { label: "Xác nhận", icon: <LuCheck size={24} /> },
-    { label: "Đang giao", icon: <LuTruck size={24} /> },
-    { label: "Giao thành công", icon: <LuStar size={24} /> },
+    { label: "Chờ xác nhận", icon: <LuArchive size={22} /> },
+    { label: "Đã xác nhận", icon: <LuCheck size={22} /> },
+    { label: "Đang giao", icon: <LuTruck size={22} /> },
+    { label: "Giao thành công", icon: <LuStar size={22} /> },
   ];
+
+  const canCustomerCancel = Boolean(
+    order &&
+      ((order.status === 0 && order.paymethod?.toLowerCase() === "cod") ||
+        order.status === -1)
+  );
+
+  const handleCancel = async () => {
+    if (!order || isCancelling) return;
+    const cancelled = await cancelOrder(order.id, order.orderCode);
+    if (cancelled && onMutate) {
+      onMutate();
+    }
+  };
+
   return (
-    <div className="w-full flex-1 border border-gray-300 text-black">
-      {isLoading ? (
-        <Loading height={70} size={50} color="black" thickness={3} />
+    <div className="w-full flex-1 bg-white border border-gray-200 rounded-md text-black">
+      {isLoading || !order ? (
+        <Loading height={60} size={42} color="#C62028" thickness={3} />
       ) : (
-        <div className=" pb-[20px]">
-          <div className="flex justify-between px-[20px] py-[20px] border-b border-gray-300">
-            <div className="flex flex-col gap-[8px]">
-              <h4 className="uppercase">Đơn hàng</h4>
-
-              <p className="font-medium">
-                Mã: <span className="font-normal">{order?.orderCode}</span>
-              </p>
-
-              <p className="font-medium">
-                Ngày:{" "}
-                <span className="font-normal">
-                  {" "}
-                  {order?.createdAt && (
-                    <>
-                      {new Date(order.createdAt).toLocaleDateString("vi-VN", {
-                        day: "2-digit",
-                        month: "2-digit",
-                        year: "numeric",
-                      })}{" "}
-                      {new Date(order.createdAt).toLocaleTimeString("vi-VN", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </>
-                  )}
-                </span>
+        <div className="pb-5">
+          <div className="flex justify-between items-start px-5 py-4 border-b border-gray-200 flex-wrap gap-3">
+            <div className="space-y-1">
+              <h4 className="uppercase font-bold text-gray-900">
+                Chi tiết đơn hàng #{order.orderCode}
+              </h4>
+              <p className="text-xs text-gray-500">
+                Ngày đặt:{" "}
+                {order.createdAt &&
+                  new Date(order.createdAt).toLocaleString("vi-VN", {
+                    day: "2-digit",
+                    month: "2-digit",
+                    year: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
               </p>
             </div>
 
-            <Link to={"/order"} className="text-center">
-              <span className="flex items-center font-semibold text-gray-600">
+            <div className="flex items-center gap-3">
+              {canCustomerCancel && (
+                <button
+                  type="button"
+                  data-testid="cancel-order-btn"
+                  disabled={isCancelling}
+                  onClick={handleCancel}
+                  className="px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-sm cursor-pointer disabled:opacity-50"
+                >
+                  {isCancelling ? "Đang hủy..." : "Hủy đơn hàng"}
+                </button>
+              )}
+
+              <Link
+                to="/order"
+                className="inline-flex items-center text-sm font-semibold text-gray-600 hover:text-black"
+              >
                 <RiArrowLeftSLine size={20} /> Trở về
-              </span>
-            </Link>
+              </Link>
+            </div>
           </div>
 
-          {order?.status === 4 ? (
-            <div className="relative flex items-center justify-center py-[20px] px-[20px] border-b border-gray-300">
-              <span className="font-semibold text-center text-red-500 flex items-center gap-2">
-                <TbCancel size={25} /> Đã hủy đơn hàng
+          {order.status === 4 ? (
+            <div className="flex items-center justify-center py-5 px-5 border-b border-gray-200">
+              <span className="font-semibold text-red-600 flex items-center gap-2">
+                <TbCancel size={22} /> Đơn hàng đã bị hủy
               </span>
             </div>
-          ) : order?.status === 5 ? (
-            <div className="relative flex items-center justify-center py-[20px] px-[20px] border-b border-gray-300">
-              <span className="font-semibold text-center text-red-500 flex items-center gap-2">
-                <TbCancel size={25} /> Đã trả hàng
+          ) : order.status === 5 ? (
+            <div className="flex items-center justify-center py-5 px-5 border-b border-gray-200">
+              <span className="font-semibold text-rose-600 flex items-center gap-2">
+                <TbCancel size={22} /> Đơn hàng đã trả hàng
+              </span>
+            </div>
+          ) : order.status === -1 ? (
+            <div className="flex items-center justify-center py-5 px-5 border-b border-gray-200">
+              <span className="font-semibold text-amber-700">
+                Đang chờ xác nhận thanh toán MoMo
               </span>
             </div>
           ) : (
-            <div className="relative gap-y-5 grid grid-cols-2 md:grid-cols-4 py-[20px] px-[20px] border-b border-gray-300">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-y-4 py-5 px-5 border-b border-gray-200">
               {steps.map((step, index) => {
-                const isActive = (order?.status ?? -1) >= index;
+                const isActive = order.status >= index;
                 return (
                   <div
-                    key={index}
-                    className="flex flex-col items-center relative z-10 bg-white"
+                    key={step.label}
+                    className="flex flex-col items-center bg-white"
                   >
                     <div
-                      className={`w-12 h-12 rounded-full flex items-center justify-center mb-2 border-2 ${
+                      className={`w-11 h-11 rounded-full flex items-center justify-center mb-1.5 border-2 ${
                         isActive
-                          ? "border-green-500 text-green-500"
-                          : "border-gray-400 text-gray-400"
+                          ? "border-emerald-600 text-emerald-600"
+                          : "border-gray-300 text-gray-400"
                       }`}
                     >
                       {step.icon}
                     </div>
                     <span
-                      className={`font-medium text-center ${
-                        isActive ? " text-green-500" : ""
+                      className={`text-xs sm:text-sm font-medium text-center ${
+                        isActive ? "text-emerald-700" : "text-gray-500"
                       }`}
                     >
                       {step.label}
@@ -103,111 +136,102 @@ function OrderInfo({ order, isLoading }: Props) {
             </div>
           )}
 
-          <div className="px-[20px]   space-y-[8px] py-[20px]">
-            <h4 className="uppercase">Thông tin giao hàng</h4>
-
-            <p className="font-medium">
-              Họ tên: <span className="font-normal">{order?.fullname}</span>
+          <div className="px-5 py-4 space-y-1.5 text-sm border-b border-gray-200">
+            <h5 className="uppercase font-bold text-gray-800 mb-2">
+              Thông tin nhận hàng
+            </h5>
+            <p>
+              <span className="text-gray-500">Người nhận:</span>{" "}
+              <span className="font-medium">{order.fullname}</span>
             </p>
-
-            <p className="font-medium">
-              Số điện thoại: <span className="font-normal">{order?.phone}</span>
+            <p>
+              <span className="text-gray-500">Số điện thoại:</span>{" "}
+              <span className="font-medium">{order.phone}</span>
             </p>
-
-            <p className="font-medium">
-              Địa chỉ:{" "}
-              <span className="font-normal">
-                {order?.speaddress}
-                {", "}
-                {order?.city}
-                {", "}
-                {order?.ward}
+            <p>
+              <span className="text-gray-500">Địa chỉ:</span>{" "}
+              <span className="font-medium">
+                {order.speaddress}, {order.ward}, {order.city}
               </span>
             </p>
-
-            <p className="font-medium">
-              Phương thức thanh toán:{" "}
-              <span className="font-normal uppercase">{order?.paymethod}</span>
+            <p>
+              <span className="text-gray-500">Phương thức thanh toán:</span>{" "}
+              <span className="font-semibold uppercase">{order.paymethod}</span>
             </p>
           </div>
 
-          <div className="w-full overflow-auto">
-            <table className="w-[200%] border-collapse text-[0.9rem] sm:w-full">
+          <div className="w-full overflow-x-auto">
+            <table className="w-full min-w-[600px] border-collapse text-sm">
               <thead>
-                <tr className="text-left bg-[#F1F2F4]">
-                  <th className="p-[20px]  ">Tiêu đề</th>
-                  <th className="p-[20px]  ">Giá</th>
-                  <th className="p-[20px]  ">Số lượng</th>
-                  <th className="p-[20px]  ">Thành tiền</th>
+                <tr className="text-left bg-[#F1F2F4] text-gray-700">
+                  <th className="p-4">Sản phẩm (Snapshot lúc đặt)</th>
+                  <th className="p-4 text-right">Đơn giá</th>
+                  <th className="p-4 text-center">Số lượng</th>
+                  <th className="p-4 text-right">Thành tiền</th>
                 </tr>
               </thead>
-              <tbody>
-                {order?.items.map((item, index) => (
-                  <tr key={index}>
-                    <td className="p-[20px]  ">
-                      <div className="flex items-center gap-[10px]">
-                        <div className="w-[75px] h-[75px] overflow-hidden">
-                          <Image
-                            source={`${import.meta.env.VITE_BACKEND_URL}${
-                              item.images[0]
-                            }`}
-                            alt={""}
-                            className={"w-full h-full object-contain"}
-                            loading="eager"
+              <tbody className="divide-y divide-gray-100">
+                {order.items.map((item, index) => {
+                  const unitEffective = Math.max(
+                    0,
+                    item.price - (item.discount || 0)
+                  );
+                  const imgUrl = resolveProductImageUrl(item.images?.[0]);
+                  return (
+                    <tr key={`${item.productId}-${index}`}>
+                      <td className="p-4">
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={imgUrl}
+                            alt={item.name}
+                            onError={(e) => {
+                              const el = e.currentTarget;
+                              if (!el.src.endsWith(FALLBACK_PRODUCT_IMAGE)) {
+                                el.src = FALLBACK_PRODUCT_IMAGE;
+                              }
+                            }}
+                            className="w-14 h-14 rounded border border-gray-200 object-cover bg-white shrink-0"
                           />
+                          <div>
+                            <p className="font-semibold text-gray-900">
+                              {item.name}
+                            </p>
+                            <p className="text-xs text-gray-500">
+                              Đơn vị: {item.saleUnit} • {item.specification}
+                            </p>
+                          </div>
                         </div>
-
-                        <div className="space-y-[10px] font-medium">
-                          <p>{item.title}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="p-[20px]  ">
-                      {item.discount > 0 ? (
-                        <div className="flex gap-[12px]  ">
-                          <del className="text-[#707072] text-[1rem]">
-                            {item.price.toLocaleString("vi-VN")}₫
-                          </del>
-
-                          <p className="font-medium text-[#C62028]">
-                            {(item.price - item.discount).toLocaleString(
-                              "vi-VN"
-                            )}
-                            ₫
-                          </p>
-                        </div>
-                      ) : (
-                        <p className="font-medium">
-                          {item.price.toLocaleString("vi-VN")}₫
+                      </td>
+                      <td className="p-4 text-right whitespace-nowrap">
+                        <p className="font-semibold text-[#C62028]">
+                          {formatVnd(unitEffective)}
                         </p>
-                      )}
-                    </td>
-                    <td className="p-[20px]  ">x{item.quantity}</td>
-                    <td className="p-[20px]  ">
-                      {item.discount > 0
-                        ? (
-                            (item.price - item.discount) *
-                            item.quantity
-                          ).toLocaleString("vi-VN")
-                        : (item.price * item.quantity).toLocaleString("vi-VN")}
-                      ₫
-                    </td>
-                  </tr>
-                ))}
-
-                <tr>
-                  <td className="pl-[15px] sm:pl-[20px]">
-                    <hr className="border border-black" />
-                  </td>
-                </tr>
-
-                <tr className="text-[1rem] font-semibold">
-                  <td className="p-[20px]  ">Tổng cộng:</td>
-                  <td className="p-[20px]  ">
-                    {order?.total.toLocaleString("vi-VN")}₫
-                  </td>
-                </tr>
+                        {item.discount > 0 && (
+                          <del className="text-xs text-gray-400">
+                            {formatVnd(item.price)}
+                          </del>
+                        )}
+                      </td>
+                      <td className="p-4 text-center whitespace-nowrap">
+                        {item.quantity} {item.saleUnit}
+                      </td>
+                      <td className="p-4 text-right font-bold whitespace-nowrap">
+                        {formatVnd(unitEffective * item.quantity)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-gray-200 bg-gray-50">
+                  <td colSpan={3} className="p-4 text-right font-bold text-base">
+                    Tổng cộng:
+                  </td>
+                  <td className="p-4 text-right font-extrabold text-lg text-[#C62028] whitespace-nowrap">
+                    {formatVnd(order.total)}
+                  </td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </div>

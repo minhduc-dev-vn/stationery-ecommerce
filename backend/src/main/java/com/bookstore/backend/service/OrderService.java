@@ -25,10 +25,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -259,6 +259,20 @@ public class OrderService {
     return convertToDTO(updatedOrder);
   }
 
+  private boolean isValidAdminStatusTransition(int currentStatus, int nextStatus) {
+    if (currentStatus == nextStatus) {
+      return true;
+    }
+    return switch (currentStatus) {
+      case -1 -> nextStatus == 4;
+      case 0 -> nextStatus == 1 || nextStatus == 4;
+      case 1 -> nextStatus == 2 || nextStatus == 4 || nextStatus == 5;
+      case 2 -> nextStatus == 3 || nextStatus == 4 || nextStatus == 5;
+      case 3 -> nextStatus == 5;
+      default -> false; // 4 (Đã hủy) và 5 (Đã trả hàng) là trạng thái kết thúc
+    };
+  }
+
   @Transactional
   public OrderDTO updateOrderStatus(String orderId, Integer status) {
     if (status == null || status < -1 || status > 5) {
@@ -270,11 +284,21 @@ public class OrderService {
             .findById(orderId)
             .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
 
+    int currentStatus = order.getStatus() != null ? order.getStatus() : -1;
+    if (currentStatus == status) {
+      return convertToDTO(order);
+    }
+
+    if (!isValidAdminStatusTransition(currentStatus, status)) {
+      throw new IllegalStateException(
+          "Không thể chuyển trạng thái đơn hàng từ " + currentStatus + " sang " + status);
+    }
+
     if ((status == 4 || status == 5)
-        && order.getStatus() >= 0
-        && order.getStatus() != 4
-        && order.getStatus() != 5) {
-      // Hoàn tồn kho cho đơn đã trừ kho
+        && currentStatus >= 0
+        && currentStatus != 4
+        && currentStatus != 5) {
+      // Hoàn tồn kho đúng một lần cho đơn đã trừ kho
       if (order.getItems() != null) {
         for (OrderDetail detail : order.getItems()) {
           Product product = detail.getProduct();
@@ -358,8 +382,9 @@ public class OrderService {
       throw new IllegalArgumentException("Đơn hàng phải có ít nhất một sản phẩm");
     }
 
-    // Gộp số lượng nếu cùng một mã sản phẩm xuất hiện nhiều dòng (giới hạn 1..15)
-    Map<String, Integer> requestedQuantities = new LinkedHashMap<>();
+    // Gộp số lượng theo thứ tự productId cố định (TreeMap) để khóa đồng bộ, tránh deadlock và tràn
+    // kho
+    Map<String, Integer> requestedQuantities = new TreeMap<>();
     for (CreateOrderItemRequest itemRequest : request.getItems()) {
       if (itemRequest == null
           || itemRequest.getProductId() == null
@@ -405,7 +430,7 @@ public class OrderService {
 
       Product product =
           productRepository
-              .findById(productId)
+              .findByIdForUpdate(productId)
               .orElseThrow(() -> new EntityNotFoundException("Sản phẩm không tìm thấy"));
 
       if (!Integer.valueOf(1).equals(product.getStatus())) {

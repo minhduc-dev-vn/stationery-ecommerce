@@ -109,4 +109,35 @@ class MomoControllerTest {
 
     Mockito.verifyNoInteractions(momoService);
   }
+
+  @Test
+  @WithMockUser
+  void ipn_invalidSignature_shouldReturn400() throws Exception {
+    Mockito.when(momoService.validateSignature(Mockito.anyMap())).thenReturn(false);
+
+    mockMvc
+        .perform(
+            post("/api/payment/momo/ipn")
+                .with(csrf())
+                .contentType("application/json")
+                .content("{\"orderId\":\"ORD123\",\"resultCode\":0,\"signature\":\"bad\"}"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  @WithMockUser
+  void ipn_validSignatureSuccess_shouldProcessPayment() throws Exception {
+    Mockito.when(momoService.validateSignature(Mockito.anyMap())).thenReturn(true);
+    Mockito.when(momoService.handleSuccessfulPayment(Mockito.anyMap())).thenReturn(true);
+
+    mockMvc
+        .perform(
+            post("/api/payment/momo/ipn")
+                .with(csrf())
+                .contentType("application/json")
+                .content("{\"orderId\":\"ORD123\",\"resultCode\":0,\"signature\":\"ok\"}"))
+        .andExpect(status().isNoContent());
+
+    Mockito.verify(momoService).handleSuccessfulPayment(Mockito.anyMap());
+  }
 }
