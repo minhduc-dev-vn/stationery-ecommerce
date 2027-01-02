@@ -47,6 +47,7 @@ import java.lang.reflect.Field;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -90,17 +91,19 @@ class VoucherIntegrationTest {
   private String salesToken;
   private String warehouseToken;
   private String cust1Token;
+  private Object origMomoRestTemplate;
+  private Object origMomoPartnerCode;
+  private Object origMomoAccessKey;
+  private Object origMomoSecretKey;
 
   @BeforeEach
-  void setUp() {
-    voucherUsageRepository.deleteAll();
-    paymentRepository.deleteAll();
-    orderRepository.deleteAll();
-    voucherRepository.deleteAll();
-    productRepository.deleteAll();
-    brandRepository.deleteAll();
-    categoryRepository.deleteAll();
-    userRepository.deleteAll();
+  void setUp() throws Exception {
+    origMomoRestTemplate = getField(momoService, "restTemplate");
+    origMomoPartnerCode = getField(momoService, "partnerCode");
+    origMomoAccessKey = getField(momoService, "accessKey");
+    origMomoSecretKey = getField(momoService, "secretKey");
+
+    cleanDatabase();
 
     adminUser = saveUser("adm-v@gocbut.example", "Admin V", 0);
     salesUser = saveUser("sal-v@gocbut.example", "Sales V", 1);
@@ -513,6 +516,32 @@ class VoucherIntegrationTest {
                 .content(body))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.code").value("RBACTEST"));
+  }
+
+  @AfterEach
+  void tearDown() throws Exception {
+    setField(momoService, "restTemplate", origMomoRestTemplate);
+    setField(momoService, "partnerCode", origMomoPartnerCode);
+    setField(momoService, "accessKey", origMomoAccessKey);
+    setField(momoService, "secretKey", origMomoSecretKey);
+    cleanDatabase();
+  }
+
+  private void cleanDatabase() {
+    voucherUsageRepository.deleteAll();
+    paymentRepository.deleteAll();
+    orderRepository.deleteAll();
+    voucherRepository.deleteAll();
+    productRepository.deleteAll();
+    brandRepository.deleteAll();
+    categoryRepository.deleteAll();
+    userRepository.deleteAll();
+  }
+
+  private static Object getField(Object target, String fieldName) throws Exception {
+    Field f = target.getClass().getDeclaredField(fieldName);
+    f.setAccessible(true);
+    return f.get(target);
   }
 
   private static void setField(Object target, String fieldName, Object value) throws Exception {
