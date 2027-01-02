@@ -373,72 +373,66 @@ public class OrderService {
       return prep.immediateResult();
     }
 
-    // Gọi hoàn tiền MoMo NGOÀI DB lock (đúng 1 lần, không tự retry; chỉ hoàn kho & đổi trạng thái
-    // khi MoMo trả về resultCode == 0). Bảo vệ chống gửi 2 yêu cầu hoàn tiền song song cho cùng mã
-    // đơn trên cùng tiến trình backend.
-    momoService.acquireRefundGuard(prep.orderCode());
+    // Gọi hoàn tiền MoMo NGOÀI DB lock (MomoService.refundPayment tự giữ guard single-JVM theo
+    // orderCode cho các trạng thái IN_FLIGHT / UNKNOWN_RECONCILIATION_REQUIRED / SUCCEEDED, ngăn
+    // gọi trùng khi 2 yêu cầu đã cùng chuẩn bị hoàn tiền hoặc khi Admin thao tác lại sau timeout).
+    Map<String, Object> payload = new HashMap<>();
+    payload.put("orderId", prep.orderCode());
+    payload.put("amount", prep.total());
+    payload.put("transId", prep.transactionId());
+
     try {
-      Map<String, Object> payload = new HashMap<>();
-      payload.put("orderId", prep.orderCode());
-      payload.put("amount", prep.total());
-      payload.put("transId", prep.transactionId());
-
-      try {
-        momoService.refundPayment(payload);
-      } catch (IllegalStateException ex) {
-        throw ex;
-      } catch (Exception ex) {
-        throw new IllegalStateException("Hoàn tiền MoMo thất bại: " + ex.getMessage(), ex);
-      }
-
-      // Giao dịch ngắn 2: khóa lại Order, kiểm tra lại trạng thái tránh hoàn kho/hoàn tiền trùng,
-      // khóa Product theo thứ tự productId để hoàn kho, ghi nhận Payment(status=0) và cập nhật
-      // Order
-      return executeInTx(
-          () -> {
-            Order lockedOrder =
-                orderRepository
-                    .findByIdForUpdate(orderId)
-                    .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
-
-            int recheckedStatus = lockedOrder.getStatus() != null ? lockedOrder.getStatus() : -1;
-            if (recheckedStatus == status) {
-              return convertToDTO(lockedOrder);
-            }
-
-            if (recheckedStatus == 4
-                || recheckedStatus == 5
-                || paymentRepository.existsByOrder_OrderCodeAndStatus(
-                    lockedOrder.getOrderCode(), 0)) {
-              throw new IllegalStateException(
-                  "Đơn hàng đã được hủy hoặc hoàn tiền bởi giao dịch khác; cần đối soát");
-            }
-
-            if (!isValidAdminStatusTransition(recheckedStatus, status)) {
-              throw new IllegalStateException(
-                  "Trạng thái đơn hàng đã thay đổi trong lúc chờ hoàn tiền; cần đối soát");
-            }
-
-            if (recheckedStatus >= 0) {
-              restoreOrderStockLocked(lockedOrder);
-            }
-
-            paymentRepository.save(
-                Payment.builder()
-                    .order(lockedOrder)
-                    .paymethod("momo")
-                    .amount(lockedOrder.getTotal())
-                    .transactionId(prep.transactionId())
-                    .status(0)
-                    .build());
-
-            lockedOrder.setStatus(status);
-            Order updatedOrder = orderRepository.save(lockedOrder);
-            return convertToDTO(updatedOrder);
-          });
-    } finally {
-      momoService.releaseRefundGuard(prep.orderCode());
+      momoService.refundPayment(payload);
+    } catch (IllegalStateException ex) {
+      throw ex;
+    } catch (Exception ex) {
+      throw new IllegalStateException("Hoàn tiền MoMo thất bại: " + ex.getMessage(), ex);
     }
+
+    // Giao dịch ngắn 2: khóa lại Order, kiểm tra lại trạng thái tránh hoàn kho/hoàn tiền trùng,
+    // khóa Product theo thứ tự productId để hoàn kho, ghi nhận Payment(status=0) và cập nhật Order
+    return executeInTx(
+        () -> {
+          Order lockedOrder =
+              orderRepository
+                  .findByIdForUpdate(orderId)
+                  .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
+
+          int recheckedStatus = lockedOrder.getStatus() != null ? lockedOrder.getStatus() : -1;
+          if (recheckedStatus == status) {
+            return convertToDTO(lockedOrder);
+          }
+
+          if (recheckedStatus == 4
+              || recheckedStatus == 5
+              || paymentRepository.existsByOrder_OrderCodeAndStatus(
+                  lockedOrder.getOrderCode(), 0)) {
+            throw new IllegalStateException(
+                "Đơn hàng đã được hủy hoặc hoàn tiền bởi giao dịch khác; cần đối soát");
+          }
+
+          if (!isValidAdminStatusTransition(recheckedStatus, status)) {
+            throw new IllegalStateException(
+                "Trạng thái đơn hàng đã thay đổi trong lúc chờ hoàn tiền; cần đối soát");
+          }
+
+          if (recheckedStatus >= 0) {
+            restoreOrderStockLocked(lockedOrder);
+          }
+
+          paymentRepository.save(
+              Payment.builder()
+                  .order(lockedOrder)
+                  .paymethod("momo")
+                  .amount(lockedOrder.getTotal())
+                  .transactionId(prep.transactionId())
+                  .status(0)
+                  .build());
+
+          lockedOrder.setStatus(status);
+          Order updatedOrder = orderRepository.save(lockedOrder);
+          return convertToDTO(updatedOrder);
+        });
   }
 
   // Order cho customer

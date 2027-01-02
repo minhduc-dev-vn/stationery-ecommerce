@@ -252,25 +252,76 @@ class MomoServiceTest {
   // Kịch bản 6: Hoàn tiền nhận null, rỗng, thiếu resultCode, resultCode != 0 hoặc timeout
   @Test
   void refundPayment_rejectsNullEmptyMissingCodeNonZeroAndTimeout() {
-    Map<String, Object> payload = Map.of("orderId", "MOMO01", "transId", "9001", "amount", 18000L);
-
     when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class))).thenReturn(null);
-    assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            momoService.refundPayment(
+                Map.of("orderId", "MOMO_NULL", "transId", "9001", "amount", 18000L)));
 
     when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class))).thenReturn(Map.of());
-    assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            momoService.refundPayment(
+                Map.of("orderId", "MOMO_EMPTY", "transId", "9001", "amount", 18000L)));
 
     when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
         .thenReturn(Map.of("message", "missing code"));
-    assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            momoService.refundPayment(
+                Map.of("orderId", "MOMO_NOCODE", "transId", "9001", "amount", 18000L)));
 
     when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
         .thenReturn(Map.of("resultCode", 1006, "message", "Failed"));
-    assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            momoService.refundPayment(
+                Map.of("orderId", "MOMO_ERR", "transId", "9001", "amount", 18000L)));
 
     when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
         .thenThrow(new ResourceAccessException("Read timed out"));
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            momoService.refundPayment(
+                Map.of("orderId", "MOMO_TIMEOUT", "transId", "9001", "amount", 18000L)));
+  }
+
+  // Sau khi hoàn tiền bị timeout (chưa xác định kết quả), lần gọi tiếp theo cho cùng orderId
+  // phải bị chặn ngay mà không gửi thêm request hoàn tiền mới lên MoMo
+  @Test
+  void refundPayment_afterTimeout_blocksSubsequentAttemptWithoutCallingMomoAgain() {
+    Map<String, Object> payload =
+        Map.of("orderId", "MOMO_TIMEOUT_RETRY", "transId", "9100", "amount", 18000L);
+    when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
+        .thenThrow(new ResourceAccessException("Read timed out"));
+
     assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+
+    IllegalStateException secondEx =
+        assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    assertTrue(secondEx.getMessage().contains("chưa xác định được kết quả"));
+    verify(restTemplate, times(1)).postForObject(eq(REFUND_URL), any(), eq(Map.class));
+  }
+
+  // Sau khi hoàn tiền thành công (resultCode=0), lần gọi lặp cho cùng orderId phải bị chặn
+  @Test
+  void refundPayment_afterSuccess_blocksSubsequentCallWithoutCallingMomoAgain() throws Exception {
+    Map<String, Object> payload =
+        Map.of("orderId", "MOMO_OK_ONCE", "transId", "9101", "amount", 18000L);
+    when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
+        .thenReturn(Map.of("resultCode", 0, "message", "Success"));
+
+    momoService.refundPayment(payload);
+
+    IllegalStateException secondEx =
+        assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    assertTrue(secondEx.getMessage().contains("đã được hoàn tiền MoMo thành công"));
+    verify(restTemplate, times(1)).postForObject(eq(REFUND_URL), any(), eq(Map.class));
   }
 
   // Không xóa đơn hàng khi hết tồn kho; giữ Order(status=4) + Payment(status=1) để đối soát;
@@ -281,7 +332,8 @@ class MomoServiceTest {
     product.setStock(1); // cần 2 nhưng chỉ còn 1
     when(orderRepository.findByOrderCodeForUpdate("MOMO01")).thenReturn(Optional.of(pendingOrder));
     when(productRepository.findByIdForUpdate("p1")).thenReturn(Optional.of(product));
-    when(paymentRepository.existsByOrder_OrderCodeAndStatus("MOMO01", 1)).thenReturn(false);
+    when(paymentRepository.findFirstByOrder_OrderCodeAndStatus("MOMO01", 1))
+        .thenReturn(Optional.empty());
     when(paymentRepository.existsByOrder_OrderCodeAndStatus("MOMO01", 0)).thenReturn(false);
     when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
         .thenReturn(Map.of("resultCode", 0, "message", "Success"));
@@ -306,7 +358,8 @@ class MomoServiceTest {
     product.setStock(0);
     when(orderRepository.findByOrderCodeForUpdate("MOMO01")).thenReturn(Optional.of(pendingOrder));
     when(productRepository.findByIdForUpdate("p1")).thenReturn(Optional.of(product));
-    when(paymentRepository.existsByOrder_OrderCodeAndStatus("MOMO01", 1)).thenReturn(false);
+    when(paymentRepository.findFirstByOrder_OrderCodeAndStatus("MOMO01", 1))
+        .thenReturn(Optional.empty());
     when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
         .thenThrow(new ResourceAccessException("Read timed out"));
 
@@ -327,7 +380,8 @@ class MomoServiceTest {
       throws Exception {
     pendingOrder.setStatus(4);
     when(orderRepository.findByOrderCodeForUpdate("MOMO01")).thenReturn(Optional.of(pendingOrder));
-    when(paymentRepository.existsByOrder_OrderCodeAndStatus("MOMO01", 1)).thenReturn(false);
+    when(paymentRepository.findFirstByOrder_OrderCodeAndStatus("MOMO01", 1))
+        .thenReturn(Optional.empty());
     when(paymentRepository.existsByOrder_OrderCodeAndStatus("MOMO01", 0)).thenReturn(false);
     when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
         .thenReturn(Map.of("resultCode", 0));
@@ -341,18 +395,63 @@ class MomoServiceTest {
     verify(paymentRepository, times(2)).save(any(Payment.class));
   }
 
-  // IPN lặp hợp lệ cho đơn đã thanh toán trước đó -> bỏ qua an toàn, không trừ kho/tạo payment lại
+  // IPN lặp hợp lệ cùng transId cho đơn đã thanh toán -> idempotent no-op
   @Test
-  void handleSuccessfulPayment_duplicateIpnOnAlreadyPaidOrder_isIdempotentNoOp() throws Exception {
+  void handleSuccessfulPayment_duplicateIpnWithSameTransId_isIdempotentNoOp() throws Exception {
     pendingOrder.setStatus(0);
+    Payment recordedPaid =
+        Payment.builder()
+            .id("pay1")
+            .order(pendingOrder)
+            .paymethod("momo")
+            .amount(18000L)
+            .transactionId("9005")
+            .status(1)
+            .build();
     when(orderRepository.findByOrderCodeForUpdate("MOMO01")).thenReturn(Optional.of(pendingOrder));
-    when(paymentRepository.existsByOrder_OrderCodeAndStatus("MOMO01", 1)).thenReturn(true);
+    when(paymentRepository.findFirstByOrder_OrderCodeAndStatus("MOMO01", 1))
+        .thenReturn(Optional.of(recordedPaid));
 
     Map<String, Object> ipn = buildSignedIpn("MOMO01", "18000", "9005", "0", PARTNER_CODE);
     assertTrue(momoService.handleSuccessfulPayment(ipn));
 
     assertEquals(5, product.getStock());
+    assertEquals("9005", recordedPaid.getTransactionId());
     verify(paymentRepository, never()).save(any());
+    verify(restTemplate, never()).postForObject(anyString(), any(), any());
+  }
+
+  // IPN khác transId trên đơn đã có Payment thành công -> báo lỗi đối soát, không trừ kho, không
+  // tự hoàn tiền và giữ nguyên Payment cũ
+  @Test
+  void handleSuccessfulPayment_conflictingTransIdOnPaidOrder_throwsReconciliationWithoutMutations()
+      throws Exception {
+    pendingOrder.setStatus(0);
+    Payment recordedPaid =
+        Payment.builder()
+            .id("pay1")
+            .order(pendingOrder)
+            .paymethod("momo")
+            .amount(18000L)
+            .transactionId("9005")
+            .status(1)
+            .build();
+    when(orderRepository.findByOrderCodeForUpdate("MOMO01")).thenReturn(Optional.of(pendingOrder));
+    when(paymentRepository.findFirstByOrder_OrderCodeAndStatus("MOMO01", 1))
+        .thenReturn(Optional.of(recordedPaid));
+
+    Map<String, Object> conflictingIpn =
+        buildSignedIpn("MOMO01", "18000", "9999", "0", PARTNER_CODE);
+    IllegalStateException ex =
+        assertThrows(
+            IllegalStateException.class, () -> momoService.handleSuccessfulPayment(conflictingIpn));
+
+    assertTrue(ex.getMessage().contains("đối soát"));
+    assertEquals(5, product.getStock());
+    assertEquals(0, pendingOrder.getStatus());
+    assertEquals("9005", recordedPaid.getTransactionId());
+    verify(paymentRepository, never()).save(any());
+    verify(orderRepository, never()).save(any());
     verify(restTemplate, never()).postForObject(anyString(), any(), any());
   }
 }

@@ -38,6 +38,17 @@ public class MomoService {
 
   private static final int CONNECT_TIMEOUT_MS = 5000;
   private static final int READ_TIMEOUT_MS = 10000;
+  private static final Set<String> AMBIGUOUS_MOMO_RESULT_CODES =
+      Set.of("1000", "7000", "7002", "9000");
+
+  private enum RefundGuardState {
+    IN_FLIGHT,
+    UNKNOWN_RECONCILIATION_REQUIRED,
+    SUCCEEDED
+  }
+
+  private record RefundAttemptRecord(
+      RefundGuardState state, String refundOrderId, String requestId) {}
 
   @Value("${momo.partnercode:}")
   private String partnerCode;
@@ -64,7 +75,8 @@ public class MomoService {
   private final CartRepository cartRepository;
   private final ProductRepository productRepository;
   private final PaymentRepository paymentRepository;
-  private final Set<String> inFlightRefundOrderCodes = ConcurrentHashMap.newKeySet();
+  private final ConcurrentHashMap<String, RefundAttemptRecord> refundAttempts =
+      new ConcurrentHashMap<>();
   private RestTemplate restTemplate;
 
   @Autowired(required = false)
@@ -93,19 +105,62 @@ public class MomoService {
     this.restTemplate = restTemplate;
   }
 
-  public void acquireRefundGuard(String orderCode) {
-    if (orderCode == null || orderCode.isBlank()) {
-      throw new IllegalArgumentException("Mã đơn hàng hoàn tiền không hợp lệ");
-    }
-    if (!inFlightRefundOrderCodes.add(orderCode.trim())) {
-      throw new IllegalStateException(
-          "Đơn hàng " + orderCode.trim() + " đang được xử lý hoàn tiền MoMo; vui lòng chờ kết quả");
-    }
+  private RefundAttemptRecord acquireRefundAttempt(String orderCode) {
+    String normalizedOrderCode = orderCode.trim();
+    final RefundAttemptRecord[] created = new RefundAttemptRecord[1];
+
+    refundAttempts.compute(
+        normalizedOrderCode,
+        (key, existing) -> {
+          if (existing != null) {
+            if (existing.state() == RefundGuardState.IN_FLIGHT) {
+              throw new IllegalStateException(
+                  "Đơn hàng "
+                      + normalizedOrderCode
+                      + " đang trong quá trình xử lý hoàn tiền MoMo; vui lòng chờ kết quả");
+            }
+            if (existing.state() == RefundGuardState.UNKNOWN_RECONCILIATION_REQUIRED) {
+              throw new IllegalStateException(
+                  "Yêu cầu hoàn tiền MoMo trước đó cho đơn hàng "
+                      + normalizedOrderCode
+                      + " chưa xác định được kết quả (mã hoàn tiền: "
+                      + existing.refundOrderId()
+                      + "); không tự gửi yêu cầu mới để tránh hoàn tiền trùng, cần đối soát trạng thái trên MoMo");
+            }
+            if (existing.state() == RefundGuardState.SUCCEEDED) {
+              throw new IllegalStateException(
+                  "Đơn hàng "
+                      + normalizedOrderCode
+                      + " đã được hoàn tiền MoMo thành công trước đó");
+            }
+          }
+          String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+          String refundOrderId = normalizedOrderCode + "_REFUND_" + suffix;
+          String requestId = UUID.randomUUID().toString();
+          RefundAttemptRecord attempt =
+              new RefundAttemptRecord(RefundGuardState.IN_FLIGHT, refundOrderId, requestId);
+          created[0] = attempt;
+          return attempt;
+        });
+
+    return created[0];
   }
 
-  public void releaseRefundGuard(String orderCode) {
-    if (orderCode != null && !orderCode.isBlank()) {
-      inFlightRefundOrderCodes.remove(orderCode.trim());
+  private void verifyMatchingPaidTransactionOrThrow(
+      String orderId, Payment existingPaidPayment, String incomingTransId) {
+    String recordedTransId =
+        existingPaidPayment.getTransactionId() != null
+            ? existingPaidPayment.getTransactionId().trim()
+            : "";
+    if (!recordedTransId.equals(incomingTransId)) {
+      throw new IllegalStateException(
+          "Đơn hàng "
+              + orderId
+              + " đã ghi nhận giao dịch thanh toán MoMo khác (transId="
+              + recordedTransId
+              + "), nhận IPN xung đột (transId="
+              + incomingTransId
+              + "); không trừ kho và không tự hoàn tiền, cần đối soát thủ công");
     }
   }
 
@@ -277,11 +332,13 @@ public class MomoService {
               }
 
               int currentStatus = order.getStatus() != null ? order.getStatus() : -1;
-              boolean alreadyPaid = paymentRepository.existsByOrder_OrderCodeAndStatus(orderId, 1);
+              Payment existingPaidPayment =
+                  paymentRepository.findFirstByOrder_OrderCodeAndStatus(orderId, 1).orElse(null);
 
               // Đơn đã ở trạng thái đang xử lý / hoàn tất (0..3)
               if (currentStatus >= 0 && currentStatus <= 3) {
-                if (alreadyPaid) {
+                if (existingPaidPayment != null) {
+                  verifyMatchingPaidTransactionOrThrow(orderId, existingPaidPayment, transId);
                   return new IpnTxResult(IpnStatus.ALREADY_PROCESSED, order.getTotal());
                 }
                 throw new IllegalStateException(
@@ -292,8 +349,10 @@ public class MomoService {
 
               // Đơn đã hủy hoặc trả hàng (4, 5)
               if (currentStatus == 4 || currentStatus == 5) {
-                if (alreadyPaid) {
-                  // IPN lặp của một đơn đã từng thanh toán trước khi bị hủy/trả -> bỏ qua an toàn
+                if (existingPaidPayment != null) {
+                  // Đối chiếu transId: cùng transId mới là IPN lặp hợp lệ; khác transId báo đối
+                  // soát
+                  verifyMatchingPaidTransactionOrThrow(orderId, existingPaidPayment, transId);
                   return new IpnTxResult(IpnStatus.ALREADY_PROCESSED, order.getTotal());
                 }
                 // IPN đến muộn cho đơn chưa thanh toán đã bị hủy -> lưu Payment(status=1) để giữ
@@ -310,7 +369,8 @@ public class MomoService {
               }
 
               // Đơn đang chờ thanh toán (status == -1)
-              if (alreadyPaid) {
+              if (existingPaidPayment != null) {
+                verifyMatchingPaidTransactionOrThrow(orderId, existingPaidPayment, transId);
                 return new IpnTxResult(IpnStatus.ALREADY_PROCESSED, order.getTotal());
               }
 
@@ -393,38 +453,34 @@ public class MomoService {
       return true;
     }
 
-    // Gọi API hoàn tiền MoMo NGOÀI DB lock (gửi đúng 1 lần, không tự retry để tránh hoàn trùng)
-    acquireRefundGuard(orderId);
-    try {
-      Map<String, Object> refundPayload = new HashMap<>();
-      refundPayload.put("orderId", orderId);
-      refundPayload.put("amount", txResult.orderTotal());
-      refundPayload.put("transId", transId);
+    // Gọi API hoàn tiền MoMo NGOÀI DB lock (được bảo vệ trạng thái IN_FLIGHT / UNKNOWN / SUCCEEDED
+    // bên trong refundPayment để không gửi trùng hoặc gửi lại sau timeout)
+    Map<String, Object> refundPayload = new HashMap<>();
+    refundPayload.put("orderId", orderId);
+    refundPayload.put("amount", txResult.orderTotal());
+    refundPayload.put("transId", transId);
 
-      refundPayment(refundPayload);
+    refundPayment(refundPayload);
 
-      // Giao dịch ngắn 2: chỉ ghi nhận Payment(status=0) khi MoMo xác nhận resultCode == 0
-      executeInTx(
-          () -> {
-            Order lockedOrder = orderRepository.findByOrderCodeForUpdate(orderId).orElse(null);
-            if (lockedOrder != null
-                && !paymentRepository.existsByOrder_OrderCodeAndStatus(orderId, 0)) {
-              paymentRepository.save(
-                  Payment.builder()
-                      .order(lockedOrder)
-                      .paymethod("momo")
-                      .amount(lockedOrder.getTotal())
-                      .transactionId(transId)
-                      .status(0)
-                      .build());
-            }
-            return null;
-          });
+    // Giao dịch ngắn 2: chỉ ghi nhận Payment(status=0) khi MoMo xác nhận resultCode == 0
+    executeInTx(
+        () -> {
+          Order lockedOrder = orderRepository.findByOrderCodeForUpdate(orderId).orElse(null);
+          if (lockedOrder != null
+              && !paymentRepository.existsByOrder_OrderCodeAndStatus(orderId, 0)) {
+            paymentRepository.save(
+                Payment.builder()
+                    .order(lockedOrder)
+                    .paymethod("momo")
+                    .amount(lockedOrder.getTotal())
+                    .transactionId(transId)
+                    .status(0)
+                    .build());
+          }
+          return null;
+        });
 
-      return false;
-    } finally {
-      releaseRefundGuard(orderId);
-    }
+    return false;
   }
 
   public void refundPayment(Map<String, Object> payload) throws Exception {
@@ -435,28 +491,36 @@ public class MomoService {
     long refundAmount = parsePositiveAmount(amountStr, "Số tiền hoàn tiền MoMo không hợp lệ");
     String amount = String.valueOf(refundAmount);
 
-    String refundOrderId = originalOrderId + "_REFUND_" + System.currentTimeMillis();
-    String requestId = UUID.randomUUID().toString();
+    // Khóa trạng thái hoàn tiền theo mã đơn (single-JVM): chặn gọi đồng thời, chặn gọi lại sau
+    // timeout chưa rõ kết quả và chặn gọi lại sau khi đã hoàn thành công
+    RefundAttemptRecord attempt = acquireRefundAttempt(originalOrderId);
+    String refundOrderId = attempt.refundOrderId();
+    String requestId = attempt.requestId();
     String description =
         "Hoàn tiền do một hoặc nhiều sản phẩm trong đơn hàng Góc Bút không đủ tồn kho hoặc đã hủy";
 
-    String rawSignature =
-        "accessKey="
-            + accessKey
-            + "&amount="
-            + amount
-            + "&description="
-            + description
-            + "&orderId="
-            + refundOrderId
-            + "&partnerCode="
-            + partnerCode
-            + "&requestId="
-            + requestId
-            + "&transId="
-            + transId;
-
-    String signature = HmacSHA256(rawSignature, secretKey);
+    String signature;
+    try {
+      String rawSignature =
+          "accessKey="
+              + accessKey
+              + "&amount="
+              + amount
+              + "&description="
+              + description
+              + "&orderId="
+              + refundOrderId
+              + "&partnerCode="
+              + partnerCode
+              + "&requestId="
+              + requestId
+              + "&transId="
+              + transId;
+      signature = HmacSHA256(rawSignature, secretKey);
+    } catch (Exception ex) {
+      refundAttempts.remove(originalOrderId, attempt);
+      throw ex;
+    }
 
     Map<String, Object> requestBody =
         Map.of(
@@ -477,20 +541,64 @@ public class MomoService {
           restTemplate.postForObject(refundUrl, requestBody, Map.class);
       response = rawResponse;
     } catch (RestClientException ex) {
+      refundAttempts.put(
+          originalOrderId,
+          new RefundAttemptRecord(
+              RefundGuardState.UNKNOWN_RECONCILIATION_REQUIRED, refundOrderId, requestId));
       throw new IllegalStateException(
-          "Không thể kết nối hoặc quá thời gian chờ phản hồi hoàn tiền MoMo; không tự động gửi lại để tránh hoàn trùng, cần đối soát thủ công",
+          "Không thể kết nối hoặc quá thời gian chờ phản hồi hoàn tiền MoMo (mã hoàn tiền: "
+              + refundOrderId
+              + "); không tự gửi lại để tránh hoàn trùng, cần đối soát trạng thái trên MoMo",
           ex);
     }
 
     if (response == null || response.isEmpty()) {
+      refundAttempts.put(
+          originalOrderId,
+          new RefundAttemptRecord(
+              RefundGuardState.UNKNOWN_RECONCILIATION_REQUIRED, refundOrderId, requestId));
       throw new IllegalStateException(
-          "Cổng thanh toán MoMo không trả về dữ liệu xác nhận hoàn tiền; cần đối soát thủ công");
+          "Cổng thanh toán MoMo không trả về dữ liệu xác nhận hoàn tiền (mã hoàn tiền: "
+              + refundOrderId
+              + "); cần đối soát thủ công");
     }
 
     Object rawResultCode = response.get("resultCode");
-    if (rawResultCode == null || !"0".equals(String.valueOf(rawResultCode).trim())) {
-      throw new IllegalStateException("Hoàn tiền MoMo thất bại (resultCode=" + rawResultCode + ")");
+    String normalizedCode = rawResultCode != null ? String.valueOf(rawResultCode).trim() : "";
+    if (normalizedCode.isBlank() || "null".equalsIgnoreCase(normalizedCode)) {
+      refundAttempts.put(
+          originalOrderId,
+          new RefundAttemptRecord(
+              RefundGuardState.UNKNOWN_RECONCILIATION_REQUIRED, refundOrderId, requestId));
+      throw new IllegalStateException(
+          "Phản hồi hoàn tiền MoMo thiếu mã kết quả resultCode (mã hoàn tiền: "
+              + refundOrderId
+              + "); cần đối soát thủ công");
     }
+
+    if ("0".equals(normalizedCode)) {
+      refundAttempts.put(
+          originalOrderId,
+          new RefundAttemptRecord(RefundGuardState.SUCCEEDED, refundOrderId, requestId));
+      return;
+    }
+
+    if (AMBIGUOUS_MOMO_RESULT_CODES.contains(normalizedCode)) {
+      refundAttempts.put(
+          originalOrderId,
+          new RefundAttemptRecord(
+              RefundGuardState.UNKNOWN_RECONCILIATION_REQUIRED, refundOrderId, requestId));
+      throw new IllegalStateException(
+          "Giao dịch hoàn tiền MoMo đang ở trạng thái chưa xác định (resultCode="
+              + normalizedCode
+              + ", mã hoàn tiền: "
+              + refundOrderId
+              + "); không tự gửi yêu cầu mới, cần đối soát trạng thái trên MoMo");
+    }
+
+    // MoMo từ chối rõ ràng bằng mã lỗi xác định -> giải phóng trạng thái IN_FLIGHT
+    refundAttempts.remove(originalOrderId, attempt);
+    throw new IllegalStateException("Hoàn tiền MoMo thất bại (resultCode=" + normalizedCode + ")");
   }
 
   private String HmacSHA256(String data, String key) throws Exception {
