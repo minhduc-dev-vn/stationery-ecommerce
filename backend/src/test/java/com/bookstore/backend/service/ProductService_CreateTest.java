@@ -20,6 +20,7 @@ import com.bookstore.backend.repository.CategoryRepository;
 import com.bookstore.backend.repository.OrderDetailRepository;
 import com.bookstore.backend.repository.ProductImageRepository;
 import com.bookstore.backend.repository.ProductRepository;
+import com.bookstore.backend.support.TestImageFixtures;
 import jakarta.persistence.EntityNotFoundException;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -81,19 +82,19 @@ class ProductService_CreateTest {
             .build();
   }
 
-  private static final byte[] VALID_WEBP_BYTES =
-      new byte[] {
-        'R', 'I', 'F', 'F', 0x24, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' '
-      };
+  private MultipartFile mockImageFile(String filename, String contentType, byte[] bytes)
+      throws IOException {
+    MultipartFile file = mock(MultipartFile.class);
+    when(file.isEmpty()).thenReturn(bytes.length == 0);
+    when(file.getSize()).thenReturn((long) bytes.length);
+    when(file.getOriginalFilename()).thenReturn(filename);
+    when(file.getContentType()).thenReturn(contentType);
+    when(file.getInputStream()).thenAnswer(inv -> new ByteArrayInputStream(bytes));
+    return file;
+  }
 
   private MultipartFile validImageFile() throws IOException {
-    MultipartFile file = mock(MultipartFile.class);
-    when(file.isEmpty()).thenReturn(false);
-    when(file.getSize()).thenReturn((long) VALID_WEBP_BYTES.length);
-    when(file.getOriginalFilename()).thenReturn("product.webp");
-    when(file.getContentType()).thenReturn("image/webp");
-    when(file.getInputStream()).thenAnswer(inv -> new ByteArrayInputStream(VALID_WEBP_BYTES));
-    return file;
+    return mockImageFile("product.webp", "image/webp", TestImageFixtures.validWebpBytes());
   }
 
   @Test
@@ -332,5 +333,122 @@ class ProductService_CreateTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> productService.createProduct(validProduct, List.of(mock(MultipartFile.class))));
+  }
+
+  @Test
+  void testCreateProduct_ValidJpegAndPngAndLosslessWebp_Success() throws IOException {
+    when(productRepository.findByName("Bút gel xanh 0,5 mm")).thenReturn(Optional.empty());
+    when(productRepository.findBySlug("but-gel-xanh-0-5-mm")).thenReturn(Optional.empty());
+    when(categoryRepository.findById("cat1")).thenReturn(Optional.of(activeCategory));
+    when(brandRepository.findById("br1")).thenReturn(Optional.of(brand));
+    when(productRepository.save(any(Product.class)))
+        .thenAnswer(
+            inv -> {
+              Product saved = inv.getArgument(0);
+              saved.setId("prod-multi");
+              return saved;
+            });
+    when(productImageRepository.save(any(ProductImage.class)))
+        .thenAnswer(inv -> inv.getArgument(0));
+
+    List<MultipartFile> files =
+        List.of(
+            mockImageFile("a.jpg", "image/jpeg", TestImageFixtures.validJpegBytes()),
+            mockImageFile("b.png", "image/png", TestImageFixtures.validPngBytes()),
+            mockImageFile("c.webp", "image/webp", TestImageFixtures.validLosslessWebpBytes()));
+
+    ProductDetailDTO result = productService.createProduct(validProduct, files);
+    assertEquals(3, result.getImages().size());
+  }
+
+  @Test
+  void testCreateProduct_HeaderOnly16ByteWebpAndPng_Rejected() throws IOException {
+    when(productRepository.findByName("Bút gel xanh 0,5 mm")).thenReturn(Optional.empty());
+    when(productRepository.findBySlug("but-gel-xanh-0-5-mm")).thenReturn(Optional.empty());
+    when(categoryRepository.findById("cat1")).thenReturn(Optional.of(activeCategory));
+    when(brandRepository.findById("br1")).thenReturn(Optional.of(brand));
+
+    MultipartFile headerOnlyWebp =
+        mockImageFile("fake16.webp", "image/webp", TestImageFixtures.HEADER_ONLY_WEBP_16_BYTES);
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> productService.createProduct(validProduct, List.of(headerOnlyWebp)));
+
+    MultipartFile headerOnlyPng =
+        mockImageFile("fake16.png", "image/png", TestImageFixtures.HEADER_ONLY_PNG_16_BYTES);
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> productService.createProduct(validProduct, List.of(headerOnlyPng)));
+  }
+
+  @Test
+  void testCreateProduct_TruncatedImages_Rejected() throws IOException {
+    when(productRepository.findByName("Bút gel xanh 0,5 mm")).thenReturn(Optional.empty());
+    when(productRepository.findBySlug("but-gel-xanh-0-5-mm")).thenReturn(Optional.empty());
+    when(categoryRepository.findById("cat1")).thenReturn(Optional.of(activeCategory));
+    when(brandRepository.findById("br1")).thenReturn(Optional.of(brand));
+
+    MultipartFile truncPng =
+        mockImageFile("trunc.png", "image/png", TestImageFixtures.truncatedPngBytes());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> productService.createProduct(validProduct, List.of(truncPng)));
+
+    MultipartFile truncJpeg =
+        mockImageFile("trunc.jpg", "image/jpeg", TestImageFixtures.truncatedJpegBytes());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> productService.createProduct(validProduct, List.of(truncJpeg)));
+
+    MultipartFile truncWebp =
+        mockImageFile("trunc.webp", "image/webp", TestImageFixtures.truncatedWebpBytes());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> productService.createProduct(validProduct, List.of(truncWebp)));
+  }
+
+  @Test
+  void testCreateProduct_EmptyFile_Rejected() {
+    when(productRepository.findByName("Bút gel xanh 0,5 mm")).thenReturn(Optional.empty());
+    when(productRepository.findBySlug("but-gel-xanh-0-5-mm")).thenReturn(Optional.empty());
+    when(categoryRepository.findById("cat1")).thenReturn(Optional.of(activeCategory));
+    when(brandRepository.findById("br1")).thenReturn(Optional.of(brand));
+
+    MultipartFile empty = mock(MultipartFile.class);
+    when(empty.isEmpty()).thenReturn(true);
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> productService.createProduct(validProduct, List.of(empty)));
+  }
+
+  @Test
+  void testCreateProduct_MimeAndContentMismatch_Rejected() throws IOException {
+    when(productRepository.findByName("Bút gel xanh 0,5 mm")).thenReturn(Optional.empty());
+    when(productRepository.findBySlug("but-gel-xanh-0-5-mm")).thenReturn(Optional.empty());
+    when(categoryRepository.findById("cat1")).thenReturn(Optional.of(activeCategory));
+    when(brandRepository.findById("br1")).thenReturn(Optional.of(brand));
+
+    // Đuôi .png + MIME image/png nhưng nội dung thực là JPEG
+    MultipartFile mismatch =
+        mockImageFile("mismatch.png", "image/png", TestImageFixtures.validJpegBytes());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> productService.createProduct(validProduct, List.of(mismatch)));
+  }
+
+  @Test
+  void testCreateProduct_OversizedPixelDimensions_Rejected() throws IOException {
+    when(productRepository.findByName("Bút gel xanh 0,5 mm")).thenReturn(Optional.empty());
+    when(productRepository.findBySlug("but-gel-xanh-0-5-mm")).thenReturn(Optional.empty());
+    when(categoryRepository.findById("cat1")).thenReturn(Optional.of(activeCategory));
+    when(brandRepository.findById("br1")).thenReturn(Optional.of(brand));
+
+    MultipartFile hugeDimPng =
+        mockImageFile(
+            "bomb.png", "image/png", TestImageFixtures.oversizedDimensionPngBytes(5000, 5000));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> productService.createProduct(validProduct, List.of(hugeDimPng)));
   }
 }

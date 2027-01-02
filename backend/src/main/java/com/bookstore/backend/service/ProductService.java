@@ -17,6 +17,7 @@ import com.bookstore.backend.repository.ProductImageRepository;
 import com.bookstore.backend.repository.ProductRepository;
 import com.bookstore.backend.utils.SlugUtil;
 import jakarta.persistence.EntityNotFoundException;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -27,6 +28,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -34,6 +37,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -55,6 +61,9 @@ public class ProductService {
   private static final Set<String> ALLOWED_MIME_TYPES =
       Set.of("image/jpeg", "image/png", "image/webp");
   private static final long MAX_IMAGE_SIZE_BYTES = 5L * 1024 * 1024;
+  private static final int MAX_IMAGE_WIDTH = 4096;
+  private static final int MAX_IMAGE_HEIGHT = 4096;
+  private static final long MAX_IMAGE_PIXELS = 16_777_216L;
   private static final int MAX_NAME_LENGTH = 100;
   private static final int MAX_SLUG_LENGTH = 255;
   private static final int MAX_SPECIFICATION_LENGTH = 255;
@@ -399,7 +408,83 @@ public class ProductService {
       throw new IllegalArgumentException("Không thể đọc nội dung file hình ảnh");
     }
 
+    // Kiểm tra kích thước pixel trước khi giải mã và giải mã thực tế toàn bộ ảnh (JPEG/PNG/WEBP)
+    validateDecodableImage(file, extension);
+
     return extension;
+  }
+
+  private boolean isReaderFormatMatchingExtension(String formatName, String extension) {
+    if (formatName == null) {
+      return false;
+    }
+    String normalized = formatName.trim().toLowerCase();
+    if ("jpg".equals(extension) || "jpeg".equals(extension)) {
+      return "jpeg".equals(normalized) || "jpg".equals(normalized);
+    }
+    if ("png".equals(extension)) {
+      return "png".equals(normalized);
+    }
+    if ("webp".equals(extension)) {
+      return "webp".equals(normalized);
+    }
+    return false;
+  }
+
+  private void validateDecodableImage(MultipartFile file, String extension) {
+    try (InputStream inputStream = file.getInputStream();
+        ImageInputStream imageInputStream =
+            inputStream != null ? ImageIO.createImageInputStream(inputStream) : null) {
+      if (imageInputStream == null) {
+        throw new IllegalArgumentException(
+            "File hình ảnh bị hỏng hoặc không thể giải mã (chỉ chấp nhận JPG, PNG hoặc WEBP hợp lệ)");
+      }
+
+      Iterator<ImageReader> readers = ImageIO.getImageReaders(imageInputStream);
+      if (!readers.hasNext()) {
+        throw new IllegalArgumentException(
+            "File hình ảnh bị hỏng hoặc không thể giải mã (chỉ chấp nhận JPG, PNG hoặc WEBP hợp lệ)");
+      }
+
+      ImageReader reader = readers.next();
+      try {
+        if (!isReaderFormatMatchingExtension(reader.getFormatName(), extension)) {
+          throw new IllegalArgumentException(
+              "Định dạng nội dung hình ảnh không khớp với phần mở rộng hoặc MIME type");
+        }
+
+        reader.setInput(imageInputStream, true, true);
+        int width = reader.getWidth(0);
+        int height = reader.getHeight(0);
+        if (width <= 0 || height <= 0) {
+          throw new IllegalArgumentException("Kích thước hình ảnh không hợp lệ");
+        }
+        long totalPixels = (long) width * (long) height;
+        if (width > MAX_IMAGE_WIDTH
+            || height > MAX_IMAGE_HEIGHT
+            || totalPixels > MAX_IMAGE_PIXELS) {
+          throw new IllegalArgumentException(
+              "Kích thước hình ảnh vượt quá giới hạn cho phép (tối đa "
+                  + MAX_IMAGE_WIDTH
+                  + "x"
+                  + MAX_IMAGE_HEIGHT
+                  + " pixel)");
+        }
+
+        BufferedImage decoded = reader.read(0);
+        if (decoded == null || decoded.getWidth() != width || decoded.getHeight() != height) {
+          throw new IllegalArgumentException(
+              "File hình ảnh bị hỏng hoặc không thể giải mã (chỉ chấp nhận JPG, PNG hoặc WEBP hợp lệ)");
+        }
+      } finally {
+        reader.dispose();
+      }
+    } catch (IllegalArgumentException ex) {
+      throw ex;
+    } catch (IOException | RuntimeException ex) {
+      throw new IllegalArgumentException(
+          "File hình ảnh bị hỏng hoặc không thể giải mã (chỉ chấp nhận JPG, PNG hoặc WEBP hợp lệ)");
+    }
   }
 
   private void deletePathsQuietly(List<Path> paths) {
@@ -503,12 +588,8 @@ public class ProductService {
     return productDir;
   }
 
-  private List<ProductImage> saveProductImages(Product product, List<MultipartFile> files) {
-    List<String> extensions = new ArrayList<>();
-    for (MultipartFile file : files) {
-      extensions.add(validateImageFileAndGetExtension(file));
-    }
-
+  private List<ProductImage> saveProductImages(
+      Product product, List<MultipartFile> files, List<String> extensions) {
     Path productDir = resolveProductDirectory(product.getId());
     try {
       Files.createDirectories(productDir);
@@ -528,8 +609,9 @@ public class ProductService {
           throw new IllegalArgumentException("Đường dẫn lưu hình ảnh không hợp lệ");
         }
         try {
-          file.transferTo(destinationFile.toFile());
+          // Đăng ký đường dẫn trước khi ghi để dọn sạch kể cả khi file bị ghi dở rồi ném lỗi IO
           createdFiles.add(destinationFile);
+          file.transferTo(destinationFile.toFile());
         } catch (IOException e) {
           throw new RuntimeException("Lưu hình " + file.getOriginalFilename() + " thất bại", e);
         }
@@ -539,6 +621,7 @@ public class ProductService {
             ProductImage.builder().image(relativePath).product(product).build();
         savedImages.add(productImageRepository.save(productImage));
       }
+      productImageRepository.flush();
     } catch (RuntimeException ex) {
       deletePathsQuietly(createdFiles);
       throw ex;
@@ -724,8 +807,9 @@ public class ProductService {
             .orElseThrow(() -> new EntityNotFoundException("Không tìm thấy thương hiệu"));
 
     // Kiểm tra hợp lệ file trước khi lưu sản phẩm vào DB
+    List<String> validatedExtensions = new ArrayList<>(files.size());
     for (MultipartFile file : files) {
-      validateImageFileAndGetExtension(file);
+      validatedExtensions.add(validateImageFileAndGetExtension(file));
     }
 
     product.setName(normalizedName);
@@ -746,7 +830,7 @@ public class ProductService {
     }
 
     Product savedProduct = productRepository.save(product);
-    List<ProductImage> savedImages = saveProductImages(savedProduct, files);
+    List<ProductImage> savedImages = saveProductImages(savedProduct, files, validatedExtensions);
     savedProduct.setImages(savedImages);
 
     return convertToDetailDTO(savedProduct, savedImages);
@@ -845,9 +929,10 @@ public class ProductService {
               + " trong đơn hàng hoặc giỏ hàng; vui lòng tạo mã sản phẩm mới");
     }
 
+    List<String> validatedExtensions = new ArrayList<>();
     if (files != null && !files.isEmpty()) {
       for (MultipartFile file : files) {
-        validateImageFileAndGetExtension(file);
+        validatedExtensions.add(validateImageFileAndGetExtension(file));
       }
     }
 
@@ -873,7 +958,7 @@ public class ProductService {
     }
 
     if (files != null && !files.isEmpty()) {
-      currentImages.addAll(saveProductImages(updatedProduct, files));
+      currentImages.addAll(saveProductImages(updatedProduct, files, validatedExtensions));
     }
 
     return convertToDetailDTO(updatedProduct, currentImages);
@@ -947,41 +1032,61 @@ public class ProductService {
     deleteDirectoryAfterCommit(productDir);
   }
 
-  // Cập nhật hình ảnh sản phẩm (giữ tương thích 2 tham số)
-  @Transactional
-  public void updateProductImages(List<MultipartFile> files, List<String> oldImageIds) {
-    updateProductImages(files, oldImageIds, null);
-  }
-
-  // Cập nhật hình ảnh sản phẩm kèm kiểm tra quyền sở hữu ảnh theo productId và tính nhất quán file
+  // Cập nhật (thay thế) hình ảnh sản phẩm — bắt buộc productId và kiểm tra đồng bộ danh sách
   @Transactional
   public void updateProductImages(
-      List<MultipartFile> files, List<String> oldImageIds, String expectedProductId) {
-    if (files == null || oldImageIds == null || files.isEmpty() || oldImageIds.isEmpty()) {
-      return;
+      List<MultipartFile> files, List<String> oldImageIds, String productId) {
+    if (productId == null || productId.isBlank()) {
+      throw new IllegalArgumentException("Mã sản phẩm không được để trống");
+    }
+    String cleanProductId = productId.trim();
+
+    if (oldImageIds == null || oldImageIds.isEmpty() || files == null || files.isEmpty()) {
+      throw new IllegalArgumentException(
+          "Danh sách ảnh cần thay thế và file mới không được để trống");
     }
 
-    int size = Math.min(files.size(), oldImageIds.size());
-    List<String> extensions = new ArrayList<>();
+    if (files.size() != oldImageIds.size()) {
+      throw new IllegalArgumentException("Số lượng file mới phải bằng số lượng ảnh cần thay thế");
+    }
+
+    Set<String> uniqueImageIds = new HashSet<>();
+    for (String rawId : oldImageIds) {
+      if (rawId == null || rawId.isBlank()) {
+        throw new IllegalArgumentException("Mã hình ảnh cần thay thế không hợp lệ");
+      }
+      if (!uniqueImageIds.add(rawId.trim())) {
+        throw new IllegalArgumentException(
+            "Danh sách mã hình ảnh cần thay thế không được trùng lặp");
+      }
+    }
+
+    // Validate toàn bộ file mới (magic bytes + giải mã thực tế + giới hạn kích thước) trước khi
+    // chạm DB/ổ đĩa
+    int size = files.size();
+    List<String> extensions = new ArrayList<>(size);
     for (int i = 0; i < size; i++) {
       extensions.add(validateImageFileAndGetExtension(files.get(i)));
     }
 
+    // Khóa bản ghi sản phẩm để tuần tự hóa các thao tác thay/xóa ảnh đồng thời
+    productRepository
+        .findByIdForUpdate(cleanProductId)
+        .orElseThrow(() -> new EntityNotFoundException("Sản phẩm không tìm thấy"));
+
     List<ProductImage> targetImages = new ArrayList<>(size);
     List<Path> oldPaths = new ArrayList<>(size);
     for (int i = 0; i < size; i++) {
-      String imageId = oldImageIds.get(i);
+      String imageId = oldImageIds.get(i).trim();
       ProductImage productImage =
           productImageRepository
               .findById(imageId)
               .orElseThrow(() -> new EntityNotFoundException("Hình không tìm thấy"));
 
-      if (expectedProductId != null && !expectedProductId.isBlank()) {
-        String actualProductId =
-            productImage.getProduct() != null ? productImage.getProduct().getId() : null;
-        if (!expectedProductId.trim().equals(actualProductId)) {
-          throw new IllegalArgumentException("Hình ảnh không thuộc sản phẩm đang chỉnh sửa");
-        }
+      String actualProductId =
+          productImage.getProduct() != null ? productImage.getProduct().getId() : null;
+      if (!cleanProductId.equals(actualProductId)) {
+        throw new IllegalArgumentException("Hình ảnh không thuộc sản phẩm đang chỉnh sửa");
       }
 
       Path oldPath = resolveStoredImagePath(productImage.getImage());
@@ -992,34 +1097,33 @@ public class ProductService {
       oldPaths.add(oldPath);
     }
 
+    Path targetDir = resolveProductDirectory(cleanProductId);
     List<Path> createdFiles = new ArrayList<>();
     List<Path> oldPathsToDelete = new ArrayList<>();
     try {
+      Files.createDirectories(targetDir);
       for (int i = 0; i < size; i++) {
         ProductImage productImage = targetImages.get(i);
         Path oldPath = oldPaths.get(i);
         MultipartFile file = files.get(i);
         String newExtension = extensions.get(i);
 
-        String productId =
-            productImage.getProduct() != null ? productImage.getProduct().getId() : "misc";
-        Path targetDir = resolveProductDirectory(productId);
-        Files.createDirectories(targetDir);
-
-        // Luôn tạo file mới tên an toàn để không làm hỏng file cũ nếu giao dịch lỗi/rollback
-        String newFilename = productId + "_" + UUID.randomUUID() + "." + newExtension;
+        // Luôn tạo file mới tên UUID an toàn để không làm hỏng file cũ nếu giao dịch lỗi/rollback
+        String newFilename = cleanProductId + "_" + UUID.randomUUID() + "." + newExtension;
         Path newPath = targetDir.resolve(newFilename).normalize();
         if (!newPath.startsWith(targetDir)) {
           throw new IllegalArgumentException("Đường dẫn lưu hình ảnh không hợp lệ");
         }
 
-        file.transferTo(newPath.toFile());
+        // Đăng ký trước khi transferTo để dọn sạch kể cả file ghi dở nếu lỗi IO giữa chừng
         createdFiles.add(newPath);
+        file.transferTo(newPath.toFile());
 
-        productImage.setImage("/uploads/products/" + productId + "/" + newFilename);
+        productImage.setImage("/uploads/products/" + cleanProductId + "/" + newFilename);
         productImageRepository.save(productImage);
         oldPathsToDelete.add(oldPath);
       }
+      productImageRepository.flush();
     } catch (IOException e) {
       deletePathsQuietly(createdFiles);
       throw new RuntimeException("Lưu hình ảnh thất bại", e);
@@ -1032,36 +1136,37 @@ public class ProductService {
     deletePathsAfterCommit(oldPathsToDelete);
   }
 
-  // Xóa hình ảnh sản phẩm (giữ tương thích 1 tham số)
+  // Xóa hình ảnh sản phẩm — bắt buộc productId và khóa sản phẩm chống race condition ảnh cuối cùng
   @Transactional
-  public void deleteProductImage(String imageId) {
-    deleteProductImage(imageId, null);
-  }
+  public void deleteProductImage(String imageId, String productId) {
+    if (productId == null || productId.isBlank()) {
+      throw new IllegalArgumentException("Mã sản phẩm không được để trống");
+    }
+    String cleanProductId = productId.trim();
 
-  // Xóa hình ảnh sản phẩm kèm kiểm tra quyền sở hữu ảnh theo productId
-  @Transactional
-  public void deleteProductImage(String imageId, String expectedProductId) {
+    Product product =
+        productRepository
+            .findByIdForUpdate(cleanProductId)
+            .orElseThrow(() -> new EntityNotFoundException("Sản phẩm không tìm thấy"));
+
     ProductImage image =
         productImageRepository
             .findById(imageId)
             .orElseThrow(() -> new EntityNotFoundException("Hình không tìm thấy"));
 
-    Product product = image.getProduct();
-    if (expectedProductId != null && !expectedProductId.isBlank()) {
-      String actualProductId = product != null ? product.getId() : null;
-      if (!expectedProductId.trim().equals(actualProductId)) {
-        throw new IllegalArgumentException("Hình ảnh không thuộc sản phẩm đang chỉnh sửa");
-      }
+    String actualProductId = image.getProduct() != null ? image.getProduct().getId() : null;
+    if (!cleanProductId.equals(actualProductId)) {
+      throw new IllegalArgumentException("Hình ảnh không thuộc sản phẩm đang chỉnh sửa");
     }
 
-    if (product != null
-        && Integer.valueOf(1).equals(product.getStatus())
+    if (Integer.valueOf(1).equals(product.getStatus())
         && productImageRepository.countByProduct(product) <= 1) {
       throw new IllegalStateException("Không thể xóa ảnh cuối cùng của sản phẩm đang kinh doanh");
     }
 
     Path imagePath = resolveStoredImagePath(image.getImage());
     productImageRepository.delete(image);
+    productImageRepository.flush();
     deletePathsAfterCommit(List.of(imagePath));
   }
 }

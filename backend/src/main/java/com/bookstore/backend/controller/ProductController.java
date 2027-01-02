@@ -179,11 +179,10 @@ public class ProductController {
       @RequestParam(value = "oldImageIds", required = false) List<String> oldImageIds,
       @RequestParam(value = "productId", required = false) String productId,
       @RequestPart(value = "files", required = false) List<MultipartFile> files) {
-    if (productId != null && !productId.isBlank()) {
-      productService.updateProductImages(files, oldImageIds, productId);
-    } else {
-      productService.updateProductImages(files, oldImageIds);
+    if (productId == null || productId.isBlank()) {
+      throw new IllegalArgumentException("Mã sản phẩm không được để trống");
     }
+    productService.updateProductImages(files, oldImageIds, productId);
     return ResponseEntity.noContent().build();
   }
 
@@ -191,11 +190,10 @@ public class ProductController {
   public ResponseEntity<Void> deleteProductImage(
       @PathVariable String imageId,
       @RequestParam(value = "productId", required = false) String productId) {
-    if (productId != null && !productId.isBlank()) {
-      productService.deleteProductImage(imageId, productId);
-    } else {
-      productService.deleteProductImage(imageId);
+    if (productId == null || productId.isBlank()) {
+      throw new IllegalArgumentException("Mã sản phẩm không được để trống");
     }
+    productService.deleteProductImage(imageId, productId);
     return ResponseEntity.noContent().build();
   }
 }

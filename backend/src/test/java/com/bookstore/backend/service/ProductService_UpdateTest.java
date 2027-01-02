@@ -20,6 +20,7 @@ import com.bookstore.backend.repository.CategoryRepository;
 import com.bookstore.backend.repository.OrderDetailRepository;
 import com.bookstore.backend.repository.ProductImageRepository;
 import com.bookstore.backend.repository.ProductRepository;
+import com.bookstore.backend.support.TestImageFixtures;
 import jakarta.persistence.EntityNotFoundException;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -98,7 +99,7 @@ class ProductService_UpdateTest {
 
   @Test
   void testUpdateProduct_Success() throws IOException {
-    byte[] validWebp = new byte[] {'R', 'I', 'F', 'F', 16, 0, 0, 0, 'W', 'E', 'B', 'P'};
+    byte[] validWebp = TestImageFixtures.validWebpBytes();
     MultipartFile file = mock(MultipartFile.class);
     when(file.isEmpty()).thenReturn(false);
     when(file.getSize()).thenReturn((long) validWebp.length);
@@ -141,7 +142,7 @@ class ProductService_UpdateTest {
 
   @Test
   void testUpdateProduct_FileTransferException() throws IOException {
-    byte[] validJpeg = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 16};
+    byte[] validJpeg = TestImageFixtures.validJpegBytes();
     MultipartFile file = mock(MultipartFile.class);
     when(file.isEmpty()).thenReturn(false);
     when(file.getSize()).thenReturn((long) validJpeg.length);

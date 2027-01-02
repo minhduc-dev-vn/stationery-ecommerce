@@ -218,11 +218,29 @@ class ProductControllerTest {
   @Test
   @WithMockUser
   void deleteImage_shouldReturnNoContent() throws Exception {
-    Mockito.doNothing().when(productService).deleteProductImage("img1");
+    Mockito.doNothing().when(productService).deleteProductImage("img1", "p1");
 
     mockMvc
-        .perform(delete("/api/product/image/{id}", "img1").with(csrf()))
+        .perform(delete("/api/product/image/{id}", "img1").param("productId", "p1").with(csrf()))
         .andExpect(status().isNoContent());
+  }
+
+  @Test
+  @WithMockUser
+  void deleteImage_missingProductId_shouldReturn400() throws Exception {
+    mockMvc
+        .perform(delete("/api/product/image/{id}", "img1").with(csrf()))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Mã sản phẩm không được để trống"));
+  }
+
+  @Test
+  @WithMockUser
+  void deleteImage_blankProductId_shouldReturn400() throws Exception {
+    mockMvc
+        .perform(delete("/api/product/image/{id}", "img1").param("productId", "   ").with(csrf()))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Mã sản phẩm không được để trống"));
   }
 
   @Test
@@ -275,12 +293,16 @@ class ProductControllerTest {
     MockMultipartFile imagePart =
         new MockMultipartFile("files", "new.webp", "image/webp", "123".getBytes());
 
-    Mockito.doNothing().when(productService).updateProductImages(Mockito.any(), Mockito.any());
+    Mockito.doNothing()
+        .when(productService)
+        .updateProductImages(Mockito.any(), Mockito.any(), Mockito.eq("p1"));
 
     mockMvc
         .perform(
             multipart("/api/product/image")
                 .file(imagePart)
+                .param("oldImageIds", "img1")
+                .param("productId", "p1")
                 .with(csrf())
                 .with(
                     request -> {
@@ -288,5 +310,48 @@ class ProductControllerTest {
                       return request;
                     }))
         .andExpect(status().isNoContent());
+  }
+
+  @Test
+  @WithMockUser
+  void updateImages_missingProductId_shouldReturn400() throws Exception {
+    MockMultipartFile imagePart =
+        new MockMultipartFile("files", "new.webp", "image/webp", "123".getBytes());
+
+    mockMvc
+        .perform(
+            multipart("/api/product/image")
+                .file(imagePart)
+                .param("oldImageIds", "img1")
+                .with(csrf())
+                .with(
+                    request -> {
+                      request.setMethod("PUT");
+                      return request;
+                    }))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Mã sản phẩm không được để trống"));
+  }
+
+  @Test
+  @WithMockUser
+  void updateImages_blankProductId_shouldReturn400() throws Exception {
+    MockMultipartFile imagePart =
+        new MockMultipartFile("files", "new.webp", "image/webp", "123".getBytes());
+
+    mockMvc
+        .perform(
+            multipart("/api/product/image")
+                .file(imagePart)
+                .param("oldImageIds", "img1")
+                .param("productId", "   ")
+                .with(csrf())
+                .with(
+                    request -> {
+                      request.setMethod("PUT");
+                      return request;
+                    }))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("Mã sản phẩm không được để trống"));
   }
 }

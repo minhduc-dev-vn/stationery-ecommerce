@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.bookstore.backend.entities.*;
 import com.bookstore.backend.repository.*;
+import com.bookstore.backend.support.TestImageFixtures;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import jakarta.transaction.Transactional;
@@ -123,14 +124,10 @@ class ProductIntegrationTest {
     return p;
   }
 
-  private static final byte[] VALID_WEBP_BYTES =
-      new byte[] {
-        'R', 'I', 'F', 'F', 0x24, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' '
-      };
-  private static final byte[] VALID_PNG_BYTES =
-      new byte[] {
-        (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 'I', 'H', 'D', 'R'
-      };
+  // Hai mẫu 16 byte cũ trước T06.2-FIX được giữ lại trong TestImageFixtures để làm negative test
+  private static final byte[] VALID_WEBP_BYTES = TestImageFixtures.validWebpBytes();
+  private static final byte[] VALID_PNG_BYTES = TestImageFixtures.validPngBytes();
+  private static final byte[] VALID_JPEG_BYTES = TestImageFixtures.validJpegBytes();
 
   @Test
   void createProduct_withMultipart_shouldReturnOk_andSaveImages() throws Exception {
@@ -373,14 +370,20 @@ class ProductIntegrationTest {
                 .build());
 
     mockMvc
-        .perform(delete("/api/product/image/{imageId}", img1.getId()).with(csrf()))
+        .perform(
+            delete("/api/product/image/{imageId}", img1.getId())
+                .param("productId", saved.getId())
+                .with(csrf()))
         .andExpect(status().isNoContent());
 
     assertThat(productImageRepository.findById(img1.getId())).isEmpty();
 
     // Không cho xóa ảnh cuối cùng của sản phẩm đang kinh doanh
     mockMvc
-        .perform(delete("/api/product/image/{imageId}", img2.getId()).with(csrf()))
+        .perform(
+            delete("/api/product/image/{imageId}", img2.getId())
+                .param("productId", saved.getId())
+                .with(csrf()))
         .andExpect(status().isConflict());
 
     assertThat(productImageRepository.findById(img2.getId())).isPresent();
@@ -659,12 +662,219 @@ class ProductIntegrationTest {
           .andExpect(status().isForbidden());
 
       mockMvc
-          .perform(delete("/api/product/image/any-id").with(user("u").roles(role)))
+          .perform(
+              delete("/api/product/image/any-id")
+                  .param("productId", saved.getId())
+                  .with(user("u").roles(role)))
           .andExpect(status().isForbidden());
 
       mockMvc
           .perform(delete("/api/product/{id}", saved.getId()).with(user("u").roles(role)))
           .andExpect(status().isForbidden());
     }
+  }
+
+  @Test
+  void createProduct_withValidJpegPngAndWebp_shouldSucceed() throws Exception {
+    Product product = buildProductTemplate();
+    MockMultipartFile productPart =
+        new MockMultipartFile("product", "", "application/json", mapper.writeValueAsBytes(product));
+    MockMultipartFile jpegPart =
+        new MockMultipartFile("files", "a.jpg", "image/jpeg", VALID_JPEG_BYTES);
+    MockMultipartFile pngPart =
+        new MockMultipartFile("files", "b.png", "image/png", VALID_PNG_BYTES);
+    MockMultipartFile webpPart =
+        new MockMultipartFile("files", "c.webp", "image/webp", VALID_WEBP_BYTES);
+
+    mockMvc
+        .perform(
+            multipart("/api/product")
+                .file(productPart)
+                .file(jpegPart)
+                .file(pngPart)
+                .file(webpPart)
+                .with(csrf()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.images.length()").value(3));
+  }
+
+  @Test
+  void createProduct_withHeaderOnly16ByteImagesAndTruncatedAndOversized_shouldReturn400()
+      throws Exception {
+    Product product = buildProductTemplate();
+    MockMultipartFile productPart =
+        new MockMultipartFile("product", "", "application/json", mapper.writeValueAsBytes(product));
+
+    // Mẫu 16 byte WebP cũ (chỉ có magic bytes, không giải mã được) -> 400
+    MockMultipartFile headerOnlyWebp =
+        new MockMultipartFile(
+            "files", "fake16.webp", "image/webp", TestImageFixtures.HEADER_ONLY_WEBP_16_BYTES);
+    mockMvc
+        .perform(multipart("/api/product").file(productPart).file(headerOnlyWebp).with(csrf()))
+        .andExpect(status().isBadRequest());
+
+    // Mẫu 16 byte PNG cũ (chỉ có magic bytes, không giải mã được) -> 400
+    MockMultipartFile headerOnlyPng =
+        new MockMultipartFile(
+            "files", "fake16.png", "image/png", TestImageFixtures.HEADER_ONLY_PNG_16_BYTES);
+    mockMvc
+        .perform(multipart("/api/product").file(productPart).file(headerOnlyPng).with(csrf()))
+        .andExpect(status().isBadRequest());
+
+    // Ảnh PNG bị cắt cụt dữ liệu -> 400
+    MockMultipartFile truncatedPng =
+        new MockMultipartFile(
+            "files", "trunc.png", "image/png", TestImageFixtures.truncatedPngBytes());
+    mockMvc
+        .perform(multipart("/api/product").file(productPart).file(truncatedPng).with(csrf()))
+        .andExpect(status().isBadRequest());
+
+    // File rỗng -> 400
+    MockMultipartFile emptyPng =
+        new MockMultipartFile("files", "empty.png", "image/png", new byte[0]);
+    mockMvc
+        .perform(multipart("/api/product").file(productPart).file(emptyPng).with(csrf()))
+        .andExpect(status().isBadRequest());
+
+    // MIME không khớp nội dung (đuôi png + MIME image/png nhưng chứa bytes JPEG) -> 400
+    MockMultipartFile mismatch =
+        new MockMultipartFile("files", "mismatch.png", "image/png", VALID_JPEG_BYTES);
+    mockMvc
+        .perform(multipart("/api/product").file(productPart).file(mismatch).with(csrf()))
+        .andExpect(status().isBadRequest());
+
+    // Ảnh khai báo vượt giới hạn kích thước pixel (5000x5000) -> 400
+    MockMultipartFile oversizedDim =
+        new MockMultipartFile(
+            "files",
+            "huge-dim.png",
+            "image/png",
+            TestImageFixtures.oversizedDimensionPngBytes(5000, 5000));
+    mockMvc
+        .perform(multipart("/api/product").file(productPart).file(oversizedDim).with(csrf()))
+        .andExpect(status().isBadRequest());
+
+    // Không có bản ghi sản phẩm hoặc ảnh nào được tạo sau tất cả lỗi
+    assertThat(productRepository.findAll()).isEmpty();
+    assertThat(productImageRepository.findAll()).isEmpty();
+  }
+
+  @Test
+  void imageEndpoints_missingOrBlankProductId_andInvalidMultiImageRequests_shouldReturn400()
+      throws Exception {
+    Product saved = productRepository.save(buildProductTemplate());
+    Path productDir =
+        Paths.get(uploadDir)
+            .toAbsolutePath()
+            .normalize()
+            .resolve("products")
+            .resolve(saved.getId());
+    Files.createDirectories(productDir);
+    Files.write(productDir.resolve("img-1.webp"), VALID_WEBP_BYTES);
+    Files.write(productDir.resolve("img-2.png"), VALID_PNG_BYTES);
+
+    ProductImage img1 =
+        productImageRepository.save(
+            ProductImage.builder()
+                .image("/uploads/products/" + saved.getId() + "/img-1.webp")
+                .product(saved)
+                .createdAt(LocalDateTime.now())
+                .build());
+    ProductImage img2 =
+        productImageRepository.save(
+            ProductImage.builder()
+                .image("/uploads/products/" + saved.getId() + "/img-2.png")
+                .product(saved)
+                .createdAt(LocalDateTime.now().plusSeconds(1))
+                .build());
+
+    MockMultipartFile f1 =
+        new MockMultipartFile(
+            "files", "new1.webp", "image/webp", TestImageFixtures.validWebpBytesAlt());
+    MockMultipartFile f2 =
+        new MockMultipartFile(
+            "files", "new2.png", "image/png", TestImageFixtures.validPngBytesAlt());
+
+    // Thiếu productId khi xóa -> 400
+    mockMvc
+        .perform(delete("/api/product/image/{imageId}", img1.getId()).with(csrf()))
+        .andExpect(status().isBadRequest());
+
+    // productId rỗng khi xóa -> 400
+    mockMvc
+        .perform(
+            delete("/api/product/image/{imageId}", img1.getId())
+                .param("productId", "   ")
+                .with(csrf()))
+        .andExpect(status().isBadRequest());
+
+    // Thiếu productId khi thay ảnh -> 400
+    mockMvc
+        .perform(
+            multipart("/api/product/image")
+                .file(f1)
+                .param("oldImageIds", img1.getId())
+                .with(csrf())
+                .with(
+                    req -> {
+                      req.setMethod("PUT");
+                      return req;
+                    }))
+        .andExpect(status().isBadRequest());
+
+    // Danh sách file và oldImageIds không bằng nhau (2 file, 1 id) -> 400
+    mockMvc
+        .perform(
+            multipart("/api/product/image")
+                .file(f1)
+                .file(f2)
+                .param("oldImageIds", img1.getId())
+                .param("productId", saved.getId())
+                .with(csrf())
+                .with(
+                    req -> {
+                      req.setMethod("PUT");
+                      return req;
+                    }))
+        .andExpect(status().isBadRequest());
+
+    // Trùng oldImageIds -> 400
+    mockMvc
+        .perform(
+            multipart("/api/product/image")
+                .file(f1)
+                .file(f2)
+                .param("oldImageIds", img1.getId(), img1.getId())
+                .param("productId", saved.getId())
+                .with(csrf())
+                .with(
+                    req -> {
+                      req.setMethod("PUT");
+                      return req;
+                    }))
+        .andExpect(status().isBadRequest());
+
+    // Cập nhật nhiều ảnh hợp lệ (2 file khớp 2 oldImageIds) -> 204
+    mockMvc
+        .perform(
+            multipart("/api/product/image")
+                .file(f1)
+                .file(f2)
+                .param("oldImageIds", img1.getId(), img2.getId())
+                .param("productId", saved.getId())
+                .with(csrf())
+                .with(
+                    req -> {
+                      req.setMethod("PUT");
+                      return req;
+                    }))
+        .andExpect(status().isNoContent());
+
+    ProductImage refreshed1 = productImageRepository.findById(img1.getId()).orElseThrow();
+    ProductImage refreshed2 = productImageRepository.findById(img2.getId()).orElseThrow();
+    assertThat(refreshed1.getImage())
+        .isNotEqualTo("/uploads/products/" + saved.getId() + "/img-1.webp");
+    assertThat(refreshed2.getImage())
+        .isNotEqualTo("/uploads/products/" + saved.getId() + "/img-2.png");
   }
 }
