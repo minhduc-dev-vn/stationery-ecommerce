@@ -2,9 +2,9 @@
 
 ![](docs/images/ui1.png)
 
-## Chạy Backend Góc Bút (T03.5 – T04) và Database Góc Bút (T03)
+## Chạy Góc Bút (T03 – T05.1: Database, Backend và Frontend xác thực)
 
-Từ mốc **T03.5**, backend Spring Boot trên nhánh `develop` đã chuyển sang mô hình văn phòng phẩm **Góc Bút** và làm việc trực tiếp với cơ sở dữ liệu `stationery_dev` (11 bảng, cổng `3308`). Từ mốc **T04**, backend đã hoàn thiện xác thực **Bearer JWT stateless**, phân quyền **4 vai trò** (`ADMIN`, `SALES_STAFF`, `WAREHOUSE_STAFF`, `CUSTOMER`) và kiểm soát quyền sở hữu dữ liệu. Frontend React vẫn giữ bản sách cũ và sẽ được chuyển đổi ở các giai đoạn tiếp theo. Xem chi tiết tại [docs/T03.5.md](docs/T03.5.md) và [docs/T04.md](docs/T04.md).
+Từ mốc **T03.5**, backend Spring Boot trên nhánh `develop` đã chuyển sang mô hình văn phòng phẩm **Góc Bút** (`stationery_dev`, cổng `3308`). Từ mốc **T04**, backend hoàn thiện **Bearer JWT stateless**, phân quyền **4 vai trò** (`ADMIN`, `SALES_STAFF`, `WAREHOUSE_STAFF`, `CUSTOMER`) và kiểm soát quyền sở hữu. Từ mốc **T05.1**, frontend React đã kết nối với backend Góc Bút trên cổng **`5174`** (chạy song song với bản sách T01 tại `5173`), hoàn thiện đăng ký, đăng nhập 2 khu vực, đăng xuất, duy trì phiên và phân quyền route/menu theo 4 vai trò. Xem chi tiết tại [docs/T03.5.md](docs/T03.5.md), [docs/T04.md](docs/T04.md) và [docs/T05.1.md](docs/T05.1.md).
 
 ### 1. Khởi động MySQL Góc Bút (T03)
 
@@ -23,31 +23,39 @@ docker compose --env-file .env.t03 -f compose.t03.yml exec mysql-stationery mysq
 
 Nhập `T03_MYSQL_PASSWORD` khi MySQL hỏi. T03 nghe tại `127.0.0.1:3308`, dùng volume `stationery-t03_stationery_data`. Lần khởi tạo đầu tiên tự nạp schema và 12 sản phẩm. Để dừng, dùng `docker compose --env-file .env.t03 -f compose.t03.yml stop`; chạy lại lệnh `up` để mở. Xem [bảng dữ liệu, tài khoản demo và cách nghiệm thu T03](docs/T03.md).
 
-### 2. Khởi động Backend Góc Bút (cổng `8081`)
+### 2. Khởi động Backend (`8081`) và Frontend (`5174`) Góc Bút
 
-Backend Góc Bút chạy mặc định trên cổng **`8081`** để có thể chạy song song với stack T01 (`8080`), phục vụ 12 ảnh WebP tại `uploads/products/`.
+Backend Góc Bút chạy mặc định trên cổng **`8081`** và Frontend Góc Bút chạy trên cổng **`5174`** để có thể chạy song song với stack sách T01 (`8080` / `5173`), phục vụ 12 ảnh WebP tại `uploads/products/`.
 
-- **Cách A — Chạy trực tiếp bằng Maven (từ thư mục `backend/`):**
+- **Cách A — Chạy trực tiếp để phát triển:**
 
 ```sh
+# Terminal 1 — Backend (từ thư mục backend/)
 cd backend
 mvn spring-boot:run "-Dspring-boot.run.profiles=stationery"
+
+# Terminal 2 — Frontend (từ thư mục frontend/)
+cd frontend
+cp .env.example .env
+npm ci
+npm run dev
 ```
 
-- **Cách B — Chạy bằng Docker Compose riêng (từ thư mục gốc):**
+- **Cách B — Chạy cả Backend + Frontend bằng Docker Compose riêng (từ thư mục gốc):**
 
 ```sh
 docker compose --env-file .env.t03 --env-file .env -f compose.stationery.yml up -d --build
 ```
 
-Khi backend sẵn sàng:
-- [Danh mục đang bán](http://localhost:8081/api/category/active) trả 4 danh mục.
-- [Thương hiệu](http://localhost:8081/api/brand/all) trả 3 thương hiệu.
-- [Danh sách sản phẩm](http://localhost:8081/api/product/active) trả 12 sản phẩm văn phòng phẩm.
+Khi hệ thống sẵn sàng:
+- Cửa hàng khách hàng Góc Bút: `http://localhost:5174` (`/login`, `/register`, `/account`).
+- Cổng quản trị & nhân viên Góc Bút: `http://localhost:5174/admin/login` (tài khoản demo T03 xem trong [docs/T03.md](docs/T03.md)).
+- [Danh mục đang bán](http://localhost:8081/api/category/active) trả 4 danh mục; [Thương hiệu](http://localhost:8081/api/brand/all) trả 3 thương hiệu; [Danh sách sản phẩm](http://localhost:8081/api/product/active) trả 12 sản phẩm văn phòng phẩm.
 - Kiểm thử backend trên H2 (từ `backend/`): `mvn spotless:check` và `mvn "-Dspring.profiles.active=test" test` (430/430 test đạt).
-- Các API bảo vệ yêu cầu header `Authorization: Bearer <jwt>` lấy từ `POST /api/auth/login` hoặc đăng ký mới tại `POST /api/auth/register` (chi tiết bảng phân quyền xem [docs/T04.md](docs/T04.md)).
+- Kiểm tra frontend (từ `frontend/`): `npm run lint` và `npm run build`.
+- Các API bảo vệ yêu cầu header `Authorization: Bearer <jwt>` lấy từ `POST /api/auth/login` hoặc đăng ký mới tại `POST /api/auth/register` (chi tiết xem [docs/T04.md](docs/T04.md) và [docs/T05.1.md](docs/T05.1.md)).
 
-Để dừng container backend Góc Bút: `docker compose --env-file .env.t03 --env-file .env -f compose.stationery.yml down`.
+Để dừng stack Góc Bút: `docker compose --env-file .env.t03 --env-file .env -f compose.stationery.yml down`.
 
 ## Chạy bản sách gốc trên máy (T01 — đối chiếu hồi quy)
 
