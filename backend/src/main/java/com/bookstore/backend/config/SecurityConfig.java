@@ -98,8 +98,15 @@ public class SecurityConfig {
                         "/api/product/active/discount",
                         "/api/product/active/category/*",
                         "/api/product/active/bestseller",
-                        "/api/product/slug/*")
+                        "/api/product/slug/*",
+                        "/api/vouchers/available")
                     .permitAll()
+                    // Kiểm tra mã giảm giá tại checkout: chỉ CUSTOMER
+                    .requestMatchers(HttpMethod.POST, "/api/vouchers/validate")
+                    .hasRole(customer)
+                    // Quản trị mã giảm giá: chỉ ADMIN
+                    .requestMatchers("/api/admin/vouchers", "/api/admin/vouchers/**")
+                    .hasRole(admin)
                     // Thông tin cá nhân và đổi mật khẩu của chính tài khoản đăng nhập (cả 4 vai
                     // trò)
                     .requestMatchers(HttpMethod.GET, "/api/user/me")

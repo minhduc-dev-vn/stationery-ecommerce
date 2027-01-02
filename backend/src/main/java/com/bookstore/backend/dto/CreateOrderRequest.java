@@ -17,5 +17,7 @@ public class CreateOrderRequest {
   private String city;
   private String ward;
   private String paymethod;
+  private String voucherCode;
+  private Long expectedTotal;
   private List<CreateOrderItemRequest> items;
 }

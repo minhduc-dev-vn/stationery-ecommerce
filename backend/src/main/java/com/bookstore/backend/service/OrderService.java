@@ -11,6 +11,7 @@ import com.bookstore.backend.entities.Payment;
 import com.bookstore.backend.entities.Product;
 import com.bookstore.backend.entities.ProductImage;
 import com.bookstore.backend.entities.User;
+import com.bookstore.backend.entities.VoucherUsageStatus;
 import com.bookstore.backend.repository.CartRepository;
 import com.bookstore.backend.repository.OrderRepository;
 import com.bookstore.backend.repository.PaymentRepository;
@@ -59,6 +60,7 @@ public class OrderService {
   private final CartRepository cartRepository;
   private final PaymentRepository paymentRepository;
   private final MomoService momoService;
+  private final VoucherService voucherService;
   private Clock clock = Clock.system(VIETNAM_ZONE);
 
   @Autowired(required = false)
@@ -71,12 +73,32 @@ public class OrderService {
       CartRepository cartRepository,
       PaymentRepository paymentRepository,
       MomoService momoService) {
+    this(
+        orderRepository,
+        userRepository,
+        productRepository,
+        cartRepository,
+        paymentRepository,
+        momoService,
+        null);
+  }
+
+  @Autowired
+  public OrderService(
+      OrderRepository orderRepository,
+      UserRepository userRepository,
+      ProductRepository productRepository,
+      CartRepository cartRepository,
+      PaymentRepository paymentRepository,
+      MomoService momoService,
+      VoucherService voucherService) {
     this.orderRepository = orderRepository;
     this.userRepository = userRepository;
     this.productRepository = productRepository;
     this.cartRepository = cartRepository;
     this.paymentRepository = paymentRepository;
     this.momoService = momoService;
+    this.voucherService = voucherService;
   }
 
   void setClock(Clock clock) {
@@ -131,7 +153,16 @@ public class OrderService {
     dto.setWard(order.getWard());
     dto.setPaymethod(order.getPaymethod());
     dto.setStatus(order.getStatus());
-    dto.setTotal(order.getTotal());
+    long total = order.getTotal() != null ? order.getTotal() : 0L;
+    long voucherDiscount = order.getVoucherDiscount() != null ? order.getVoucherDiscount() : 0L;
+    long subtotal =
+        (order.getSubtotal() != null && order.getSubtotal() > 0L)
+            ? order.getSubtotal()
+            : (total + voucherDiscount);
+    dto.setSubtotal(subtotal);
+    dto.setVoucherCode(order.getVoucherCode());
+    dto.setVoucherDiscount(voucherDiscount);
+    dto.setTotal(total);
     dto.setCreatedAt(order.getCreatedAt());
     dto.setAccountEmail(order.getUser() != null ? order.getUser().getEmail() : null);
 
@@ -275,6 +306,12 @@ public class OrderService {
       restoreOrderStockLocked(order);
     }
 
+    if (voucherService != null) {
+      VoucherUsageStatus targetUsageStatus =
+          currentStatus == -1 ? VoucherUsageStatus.RELEASED : VoucherUsageStatus.REFUNDED;
+      voucherService.releaseOrRefundVoucherForOrderLocked(order.getId(), targetUsageStatus);
+    }
+
     order.setStatus(4);
     Order updatedOrder = orderRepository.save(order);
     return convertToDTO(updatedOrder);
@@ -350,6 +387,15 @@ public class OrderService {
                 restoreOrderStockLocked(order);
               }
 
+              // Hoàn/giải phóng lượt voucher đúng 1 lần khi hủy đơn trước khi giao (không tự cấp
+              // lại lượt cho đơn đã giao rồi trả hàng status=5)
+              if (voucherService != null && status == 4) {
+                VoucherUsageStatus targetUsageStatus =
+                    currentStatus == -1 ? VoucherUsageStatus.RELEASED : VoucherUsageStatus.REFUNDED;
+                voucherService.releaseOrRefundVoucherForOrderLocked(
+                    order.getId(), targetUsageStatus);
+              }
+
               order.setStatus(status);
               Order updatedOrder = orderRepository.save(order);
               return new RefundPreparation(convertToDTO(updatedOrder), null, null, null);
@@ -414,6 +460,13 @@ public class OrderService {
                   .transactionId(prep.transactionId())
                   .status(0)
                   .build());
+
+          // Chỉ hoàn lượt voucher cho đơn MoMo đã thanh toán bị hủy sau khi hoàn tiền thành công
+          // (không hoàn lượt cho đơn đã giao rồi trả hàng status=5)
+          if (voucherService != null && status == 4) {
+            voucherService.releaseOrRefundVoucherForOrderLocked(
+                lockedOrder.getId(), VoucherUsageStatus.REFUNDED);
+          }
 
           lockedOrder.setStatus(status);
           Order updatedOrder = orderRepository.save(lockedOrder);
@@ -550,9 +603,38 @@ public class OrderService {
     }
 
     order.setItems(details);
-    order.setTotal(total);
+    order.setSubtotal(total);
+
+    VoucherService.VoucherRedemptionResult voucherResult = null;
+    if (request.getVoucherCode() != null && !request.getVoucherCode().isBlank()) {
+      if (voucherService == null) {
+        throw new IllegalStateException("Dịch vụ mã giảm giá chưa sẵn sàng");
+      }
+      voucherResult =
+          voucherService.prepareAndLockVoucherForOrder(
+              request.getVoucherCode(), userId, total, paymethod);
+      order.setVoucher(voucherResult.voucher());
+      order.setVoucherCode(voucherResult.voucher().getCode());
+      order.setVoucherDiscount(voucherResult.discountAmount());
+      order.setTotal(voucherResult.finalTotal());
+    } else {
+      order.setVoucherDiscount(0L);
+      order.setTotal(total);
+    }
+
+    if (request.getExpectedTotal() != null
+        && !request.getExpectedTotal().equals(order.getTotal())) {
+      throw new IllegalStateException("Giá trị đơn hàng đã thay đổi, vui lòng kiểm tra lại");
+    }
 
     Order savedOrder = orderRepository.save(order);
+
+    if (voucherResult != null) {
+      VoucherUsageStatus initialStatus =
+          "cod".equals(paymethod) ? VoucherUsageStatus.USED : VoucherUsageStatus.RESERVED;
+      voucherService.recordVoucherUsage(
+          voucherResult.voucher(), user, savedOrder, voucherResult.discountAmount(), initialStatus);
+    }
 
     // Xóa giỏ hàng cho phương thức COD trong cùng transaction
     if ("cod".equals(paymethod)) {
@@ -642,6 +724,9 @@ public class OrderService {
             if (locked != null
                 && Integer.valueOf(-1).equals(locked.getStatus())
                 && !paymentRepository.existsByOrder_Id(locked.getId())) {
+              if (voucherService != null) {
+                voucherService.releaseAndDeleteUsageForExpiredOrderLocked(locked.getId());
+              }
               orderRepository.delete(locked);
             }
             return null;

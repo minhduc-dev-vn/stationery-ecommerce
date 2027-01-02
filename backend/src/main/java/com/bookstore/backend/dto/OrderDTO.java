@@ -21,6 +21,9 @@ public class OrderDTO {
   private String ward;
   private String paymethod;
   private Integer status;
+  private Long subtotal;
+  private String voucherCode;
+  private Long voucherDiscount;
   private Long total;
   private String accountEmail;
   private LocalDateTime createdAt;

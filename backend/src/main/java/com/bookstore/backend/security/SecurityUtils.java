@@ -26,6 +26,17 @@ public final class SecurityUtils {
     return auth.getName();
   }
 
+  public static String getCurrentUserIdOrNull() {
+    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
+      return null;
+    }
+    if (auth.getPrincipal() instanceof AuthenticatedUser user) {
+      return user.getId();
+    }
+    return auth.getName();
+  }
+
   public static boolean hasRole(UserRole role) {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     if (auth == null || !auth.isAuthenticated()) {

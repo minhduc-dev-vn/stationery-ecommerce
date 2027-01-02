@@ -59,6 +59,21 @@ public class Order {
   @Column(nullable = false)
   private Long total;
 
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "voucher_id")
+  private Voucher voucher;
+
+  @Column(name = "voucher_code", length = 50)
+  private String voucherCode;
+
+  @Builder.Default
+  @Column(nullable = false)
+  private Long subtotal = 0L;
+
+  @Builder.Default
+  @Column(name = "voucher_discount", nullable = false)
+  private Long voucherDiscount = 0L;
+
   @Builder.Default
   @Column(nullable = false)
   private LocalDateTime createdAt = LocalDateTime.now();

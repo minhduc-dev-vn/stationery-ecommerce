@@ -8,6 +8,7 @@ import com.bookstore.backend.entities.Order;
 import com.bookstore.backend.entities.OrderDetail;
 import com.bookstore.backend.entities.Payment;
 import com.bookstore.backend.entities.Product;
+import com.bookstore.backend.entities.VoucherUsageStatus;
 import com.bookstore.backend.repository.CartRepository;
 import com.bookstore.backend.repository.OrderRepository;
 import com.bookstore.backend.repository.PaymentRepository;
@@ -82,6 +83,7 @@ public class MomoService {
   private final CartRepository cartRepository;
   private final ProductRepository productRepository;
   private final PaymentRepository paymentRepository;
+  private final VoucherService voucherService;
   private final ConcurrentHashMap<String, RefundAttemptRecord> refundAttempts =
       new ConcurrentHashMap<>();
   private RestTemplate restTemplate;
@@ -95,10 +97,21 @@ public class MomoService {
       CartRepository cartRepository,
       ProductRepository productRepository,
       PaymentRepository paymentRepository) {
+    this(orderRepository, cartRepository, productRepository, paymentRepository, null);
+  }
+
+  @Autowired
+  public MomoService(
+      OrderRepository orderRepository,
+      CartRepository cartRepository,
+      ProductRepository productRepository,
+      PaymentRepository paymentRepository,
+      VoucherService voucherService) {
     this.orderRepository = orderRepository;
     this.cartRepository = cartRepository;
     this.productRepository = productRepository;
     this.paymentRepository = paymentRepository;
+    this.voucherService = voucherService;
     this.restTemplate = createRestTemplate(CONNECT_TIMEOUT_MS, CREATE_READ_TIMEOUT_MS);
     this.refundRestTemplate = createRestTemplate(CONNECT_TIMEOUT_MS, REFUND_READ_TIMEOUT_MS);
   }
@@ -438,6 +451,10 @@ public class MomoService {
                         .status(1)
                         .build());
 
+                if (voucherService != null) {
+                  voucherService.confirmReservedVoucherForOrderLocked(order.getId());
+                }
+
                 if (order.getUser() != null && order.getUser().getId() != null) {
                   Cart cart = cartRepository.findByUserId(order.getUser().getId()).orElse(null);
                   if (cart != null) {
@@ -453,6 +470,11 @@ public class MomoService {
               // nhận tiền từ MoMo trước khi gọi hoàn tiền ngoài DB lock.
               order.setStatus(4);
               orderRepository.save(order);
+
+              if (voucherService != null) {
+                voucherService.releaseOrRefundVoucherForOrderLocked(
+                    order.getId(), VoucherUsageStatus.RELEASED);
+              }
 
               paymentRepository.save(
                   Payment.builder()
