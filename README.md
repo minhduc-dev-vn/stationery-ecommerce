@@ -81,8 +81,15 @@ Lần đầu khởi tạo volume `stationery-t03_stationery_data` sẽ tự nạ
 - Backend API: `http://localhost:8081` (`/api/category/active`, `/api/brand/all`, `/api/product/active`)
 
 ### Giới hạn MoMo & hướng dẫn đối soát thủ công
-- Chế độ bảo vệ chống hoàn tiền lặp sau timeout / mã lỗi chưa xác định (`UNKNOWN_RECONCILIATION_REQUIRED`) hoạt động ở mức bộ nhớ **single-JVM** (giữ nguyên schema 11 bảng T03, chưa thêm bảng/cột DB).
-- Nếu gặp timeout hoàn tiền hoặc sau khi restart backend, **không thao tác hoàn tiền lại ngay** trước khi đối soát trạng thái giao dịch trên cổng MoMo (hoặc qua `POST /v2/gateway/api/query` kiểm tra mảng `refundTrans`) bằng mã hoàn tiền được hiển thị và đối chiếu cặp `Order(status=4)` + `Payment(status=1/0)`.
+- **Timeout & xác nhận hoàn tiền (`MomoService.refundPayment`):**
+  - Tách riêng `RestTemplate` cho hoàn tiền với `connectTimeout = 5s` và **`readTimeout = 30s`** theo khuyến nghị tài liệu MoMo Refund API (giữ nguyên `readTimeout = 10s` cho API tạo giao dịch).
+  - Chỉ xác nhận hoàn tiền thành công (`SUCCEEDED` và lưu `Payment(status=0)`) khi `resultCode == 0` **và** khớp đủ `partnerCode`, `orderId` (bằng `refundOrderId` đã gửi — khác `orderCode` đơn gốc), `requestId`, `amount` và có `transId` hoàn tiền số nguyên dương hợp lệ (không bắt bằng `transId` thanh toán gốc).
+  - Khi gặp timeout, phản hồi rỗng/thiếu trường/sai đối chiếu, mã trùng định danh (`40`, `41`) hoặc mã lạ/chưa xác định: hệ thống giữ `UNKNOWN_RECONCILIATION_REQUIRED` (không lưu `Payment(status=0)`, không tự tạo `refundOrderId`/`requestId` mới và chặn gửi lại). Chỉ mã từ chối xác định trước khi thực hiện (`11`, `13`, `20`, `21`, `22`, `42`, `1088`) mới giải phóng guard.
+- **Đối soát thủ công đúng API MoMo v2:**
+  - Phân biệt rõ **mã giao dịch thanh toán gốc** (`orderCode` / `Payment(status=1).transactionId`) với **mã giao dịch hoàn tiền** (`refundOrderId` / `refundTransId` do MoMo cấp riêng).
+  - Để kiểm tra đơn gốc và danh sách hoàn tiền `refundTrans`: gọi `POST /v2/gateway/api/query` với `orderId = <orderCode gốc>` và `requestId` mới.
+  - Để tra cứu trực tiếp một yêu cầu hoàn tiền đã gửi: gọi `POST /v2/gateway/api/refund/query` với `orderId = <refundOrderId>` (và `requestId` tương ứng theo đặc tả MoMo v2/v3).
+- **Giới hạn single-JVM (giữ nguyên schema 11 bảng T03):** Trạng thái `UNKNOWN_RECONCILIATION_REQUIRED` lưu trong bộ nhớ tiến trình backend nên sẽ mất nếu backend khởi động lại và không chia sẻ đa node; sau khi restart hoặc gặp timeout, bắt buộc đối soát trên MoMo trước khi thao tác lại. Dự án chưa kiểm thử trực tiếp với MoMo sandbox thật.
 
 ### Xử lý lỗi phổ biến
 - **Backend báo lỗi kết nối MySQL:** bảo đảm đã chạy Bước 2 (`compose.t03.yml up -d --wait`) và mật khẩu trong `.env.t03` khớp với volume đã khởi tạo.
@@ -101,6 +108,7 @@ Lần đầu khởi tạo volume `stationery-t03_stationery_data` sẽ tự nạ
 | Frontend test | `cd frontend && npm test` | Chạy unit test tiện ích xác thực/HTTP |
 | Frontend lint & build | `cd frontend && npm run lint && npm run build` | Kiểm tra ESLint, TypeScript và đóng gói Vite |
 | Kiểm thử ghi dữ liệu MySQL 8 | Sử dụng `scripts/isolated_mysql_guard.py` + `scripts/compose.isolated-test.yml` | Bắt buộc chạy trên container cô lập, không ghi vào cổng `3307`/`3308` |
+| Kiểm thử Docker stack cô lập | `python scripts/verify_docker_isolated.py` | Build & kiểm tra API/ảnh/restart persistence trên project cô lập rồi tự dọn sạch |
 
 ---
 

@@ -36,13 +36,17 @@ import org.springframework.web.client.RestTemplate;
 @Service
 public class MomoService {
 
-  private static final int CONNECT_TIMEOUT_MS = 5000;
-  private static final int READ_TIMEOUT_MS = 10000;
-  // Chỉ giải phóng refund guard khi MoMo trả về mã từ chối xác định chắc chắn giao dịch hoàn tiền
-  // không được thực hiện (lỗi tham số/chữ ký/trùng mã/không đủ điều kiện hoàn). Mọi mã lạ hoặc chưa
-  // xác định đều giữ trạng thái UNKNOWN_RECONCILIATION_REQUIRED để tránh gửi lại gây hoàn trùng.
+  static final int CONNECT_TIMEOUT_MS = 5000;
+  static final int CREATE_READ_TIMEOUT_MS = 10000;
+  // Theo tài liệu MoMo Refund API chính thức, đặt read timeout hoàn tiền tối thiểu 30 giây
+  static final int REFUND_READ_TIMEOUT_MS = 30000;
+  // Chỉ giải phóng refund guard khi MoMo trả về mã từ chối xác định trước khi thực hiện giao dịch
+  // (11/13: lỗi xác thực/quyền, 20/21/22: sai định dạng/số tiền, 42: orderId không hợp lệ/không
+  // tồn tại, 1088: giao dịch không hỗ trợ hoàn tiền).
+  // Mã trùng định danh (40/41), mã chưa rõ kết quả (1000/7000/7002/9000/1080/1081) và mọi mã lạ
+  // đều phải giữ UNKNOWN_RECONCILIATION_REQUIRED để không tự gửi yêu cầu mới gây hoàn trùng.
   private static final Set<String> DEFINITE_MOMO_REJECTION_CODES =
-      Set.of("11", "13", "20", "21", "22", "40", "41", "42", "43", "1080", "1081", "1088");
+      Set.of("11", "13", "20", "21", "22", "42", "1088");
 
   private enum RefundGuardState {
     IN_FLIGHT,
@@ -81,6 +85,7 @@ public class MomoService {
   private final ConcurrentHashMap<String, RefundAttemptRecord> refundAttempts =
       new ConcurrentHashMap<>();
   private RestTemplate restTemplate;
+  private RestTemplate refundRestTemplate;
 
   @Autowired(required = false)
   private TransactionTemplate transactionTemplate;
@@ -94,18 +99,28 @@ public class MomoService {
     this.cartRepository = cartRepository;
     this.productRepository = productRepository;
     this.paymentRepository = paymentRepository;
-    this.restTemplate = createDefaultRestTemplate();
+    this.restTemplate = createRestTemplate(CONNECT_TIMEOUT_MS, CREATE_READ_TIMEOUT_MS);
+    this.refundRestTemplate = createRestTemplate(CONNECT_TIMEOUT_MS, REFUND_READ_TIMEOUT_MS);
   }
 
-  private static RestTemplate createDefaultRestTemplate() {
+  private static RestTemplate createRestTemplate(int connectTimeoutMs, int readTimeoutMs) {
     SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-    factory.setConnectTimeout(CONNECT_TIMEOUT_MS);
-    factory.setReadTimeout(READ_TIMEOUT_MS);
+    factory.setConnectTimeout(connectTimeoutMs);
+    factory.setReadTimeout(readTimeoutMs);
     return new RestTemplate(factory);
   }
 
   void setRestTemplate(RestTemplate restTemplate) {
     this.restTemplate = restTemplate;
+    this.refundRestTemplate = restTemplate;
+  }
+
+  RestTemplate getRestTemplate() {
+    return this.restTemplate;
+  }
+
+  RestTemplate getRefundRestTemplate() {
+    return this.refundRestTemplate;
   }
 
   private RefundAttemptRecord acquireRefundAttempt(String orderCode) {
@@ -541,45 +556,56 @@ public class MomoService {
     try {
       @SuppressWarnings("unchecked")
       Map<String, Object> rawResponse =
-          restTemplate.postForObject(refundUrl, requestBody, Map.class);
+          refundRestTemplate.postForObject(refundUrl, requestBody, Map.class);
       response = rawResponse;
     } catch (RestClientException ex) {
-      refundAttempts.put(
-          originalOrderId,
-          new RefundAttemptRecord(
-              RefundGuardState.UNKNOWN_RECONCILIATION_REQUIRED, refundOrderId, requestId));
+      markRefundUnknown(originalOrderId, refundOrderId, requestId);
       throw new IllegalStateException(
           "Không thể kết nối hoặc quá thời gian chờ phản hồi hoàn tiền MoMo (mã hoàn tiền: "
               + refundOrderId
+              + ", requestId: "
+              + requestId
               + "); không tự gửi lại để tránh hoàn trùng, cần đối soát trạng thái trên MoMo",
           ex);
     }
 
     if (response == null || response.isEmpty()) {
-      refundAttempts.put(
-          originalOrderId,
-          new RefundAttemptRecord(
-              RefundGuardState.UNKNOWN_RECONCILIATION_REQUIRED, refundOrderId, requestId));
+      markRefundUnknown(originalOrderId, refundOrderId, requestId);
       throw new IllegalStateException(
           "Cổng thanh toán MoMo không trả về dữ liệu xác nhận hoàn tiền (mã hoàn tiền: "
               + refundOrderId
+              + ", requestId: "
+              + requestId
               + "); cần đối soát thủ công");
     }
 
     Object rawResultCode = response.get("resultCode");
     String normalizedCode = rawResultCode != null ? String.valueOf(rawResultCode).trim() : "";
     if (normalizedCode.isBlank() || "null".equalsIgnoreCase(normalizedCode)) {
-      refundAttempts.put(
-          originalOrderId,
-          new RefundAttemptRecord(
-              RefundGuardState.UNKNOWN_RECONCILIATION_REQUIRED, refundOrderId, requestId));
+      markRefundUnknown(originalOrderId, refundOrderId, requestId);
       throw new IllegalStateException(
           "Phản hồi hoàn tiền MoMo thiếu mã kết quả resultCode (mã hoàn tiền: "
               + refundOrderId
+              + ", requestId: "
+              + requestId
               + "); cần đối soát thủ công");
     }
 
     if ("0".equals(normalizedCode)) {
+      String verificationError =
+          verifyRefundSuccessResponse(response, refundOrderId, requestId, refundAmount);
+      if (verificationError != null) {
+        markRefundUnknown(originalOrderId, refundOrderId, requestId);
+        throw new IllegalStateException(
+            "Phản hồi hoàn tiền MoMo không vượt qua bước đối chiếu ("
+                + verificationError
+                + "; mã hoàn tiền: "
+                + refundOrderId
+                + ", requestId: "
+                + requestId
+                + "); giữ trạng thái chờ đối soát thủ công để tránh hoàn trùng");
+      }
+
       refundAttempts.put(
           originalOrderId,
           new RefundAttemptRecord(RefundGuardState.SUCCEEDED, refundOrderId, requestId));
@@ -587,25 +613,87 @@ public class MomoService {
     }
 
     if (DEFINITE_MOMO_REJECTION_CODES.contains(normalizedCode)) {
-      // MoMo từ chối rõ ràng bằng mã lỗi xác định -> giao dịch không được thực hiện, giải phóng
-      // guard IN_FLIGHT
+      // MoMo từ chối rõ ràng trước khi thực hiện -> giải phóng guard IN_FLIGHT
       refundAttempts.remove(originalOrderId, attempt);
       throw new IllegalStateException(
           "Hoàn tiền MoMo bị từ chối (resultCode=" + normalizedCode + ")");
     }
 
-    // Mọi mã lạ / chưa nhận diện / đang xử lý -> giữ UNKNOWN_RECONCILIATION_REQUIRED để ngăn tự
-    // gửi yêu cầu hoàn tiền mới với requestId/orderId khác
-    refundAttempts.put(
-        originalOrderId,
-        new RefundAttemptRecord(
-            RefundGuardState.UNKNOWN_RECONCILIATION_REQUIRED, refundOrderId, requestId));
+    // Mã trùng (40/41), mã đang xử lý hoặc mã lạ chưa nhận diện -> giữ
+    // UNKNOWN_RECONCILIATION_REQUIRED để ngăn tự gửi yêu cầu hoàn tiền mới
+    markRefundUnknown(originalOrderId, refundOrderId, requestId);
     throw new IllegalStateException(
         "Giao dịch hoàn tiền MoMo trả về mã kết quả chưa xác định (resultCode="
             + normalizedCode
             + ", mã hoàn tiền: "
             + refundOrderId
+            + ", requestId: "
+            + requestId
             + "); không tự gửi yêu cầu mới, cần đối soát trạng thái trên MoMo");
+  }
+
+  private void markRefundUnknown(String originalOrderId, String refundOrderId, String requestId) {
+    refundAttempts.put(
+        originalOrderId,
+        new RefundAttemptRecord(
+            RefundGuardState.UNKNOWN_RECONCILIATION_REQUIRED, refundOrderId, requestId));
+  }
+
+  private String verifyRefundSuccessResponse(
+      Map<String, Object> response,
+      String expectedRefundOrderId,
+      String expectedRequestId,
+      long expectedAmount) {
+    String respPartnerCode = readOptionalField(response, "partnerCode").trim();
+    if (respPartnerCode.isBlank() || !partnerCode.equals(respPartnerCode)) {
+      return "partnerCode không khớp hoặc bị thiếu";
+    }
+
+    String respOrderId = readOptionalField(response, "orderId").trim();
+    if (respOrderId.isBlank() || !expectedRefundOrderId.equals(respOrderId)) {
+      return "orderId hoàn tiền không khớp hoặc bị thiếu";
+    }
+
+    String respRequestId = readOptionalField(response, "requestId").trim();
+    if (respRequestId.isBlank() || !expectedRequestId.equals(respRequestId)) {
+      return "requestId hoàn tiền không khớp hoặc bị thiếu";
+    }
+
+    Long respAmount = parseExactLongField(response.get("amount"));
+    if (respAmount == null || respAmount != expectedAmount) {
+      return "amount hoàn tiền không khớp hoặc sai kiểu dữ liệu";
+    }
+
+    Long respRefundTransId = parseExactLongField(response.get("transId"));
+    if (respRefundTransId == null || respRefundTransId <= 0) {
+      return "transId giao dịch hoàn tiền không hợp lệ hoặc bị thiếu";
+    }
+
+    return null;
+  }
+
+  private Long parseExactLongField(Object raw) {
+    if (raw == null) {
+      return null;
+    }
+    if (raw instanceof Byte
+        || raw instanceof Short
+        || raw instanceof Integer
+        || raw instanceof Long) {
+      return ((Number) raw).longValue();
+    }
+    if (raw instanceof String s) {
+      String trimmed = s.trim();
+      if (trimmed.isBlank()) {
+        return null;
+      }
+      try {
+        return Long.parseLong(trimmed);
+      } catch (NumberFormatException ex) {
+        return null;
+      }
+    }
+    return null;
   }
 
   private String HmacSHA256(String data, String key) throws Exception {

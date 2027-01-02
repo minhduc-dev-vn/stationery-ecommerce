@@ -2,6 +2,7 @@ package com.bookstore.backend.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,9 +38,12 @@ import org.apache.commons.codec.binary.Hex;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
@@ -114,6 +118,21 @@ class MomoServiceTest {
     Mac mac = Mac.getInstance("HmacSHA256");
     mac.init(new SecretKeySpec(SECRET_KEY.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
     return Hex.encodeHexString(mac.doFinal(raw.getBytes(StandardCharsets.UTF_8)));
+  }
+
+  @SuppressWarnings("unchecked")
+  private Map<String, Object> validRefundResponseFor(Object rawRequestBody, long refundTransId) {
+    Map<String, Object> req = (Map<String, Object>) rawRequestBody;
+    Map<String, Object> resp = new HashMap<>();
+    resp.put("partnerCode", req.get("partnerCode"));
+    resp.put("orderId", req.get("orderId"));
+    resp.put("requestId", req.get("requestId"));
+    resp.put("amount", Long.parseLong(String.valueOf(req.get("amount"))));
+    resp.put("transId", refundTransId);
+    resp.put("resultCode", 0);
+    resp.put("message", "Successful.");
+    resp.put("responseTime", 1700000000000L);
+    return resp;
   }
 
   private Map<String, Object> buildSignedIpn(
@@ -308,13 +327,35 @@ class MomoServiceTest {
     verify(restTemplate, times(1)).postForObject(eq(REFUND_URL), any(), eq(Map.class));
   }
 
-  // Sau khi hoàn tiền thành công (resultCode=0), lần gọi lặp cho cùng orderId phải bị chặn
+  // Patch 1: Kiểm tra tách riêng RestTemplate cho refund với read timeout >= 30s (không đổi create)
   @Test
-  void refundPayment_afterSuccess_blocksSubsequentCallWithoutCallingMomoAgain() throws Exception {
+  void defaultRestTemplates_separateCreateAndRefundTimeoutsPerMomoDocs() {
+    MomoService freshService =
+        new MomoService(orderRepository, cartRepository, productRepository, paymentRepository);
+
+    RestTemplate createClient = freshService.getRestTemplate();
+    RestTemplate refundClient = freshService.getRefundRestTemplate();
+    assertNotSame(createClient, refundClient);
+
+    SimpleClientHttpRequestFactory createFactory =
+        (SimpleClientHttpRequestFactory) createClient.getRequestFactory();
+    SimpleClientHttpRequestFactory refundFactory =
+        (SimpleClientHttpRequestFactory) refundClient.getRequestFactory();
+
+    assertEquals(5000, ReflectionTestUtils.getField(createFactory, "connectTimeout"));
+    assertEquals(10000, ReflectionTestUtils.getField(createFactory, "readTimeout"));
+    assertEquals(5000, ReflectionTestUtils.getField(refundFactory, "connectTimeout"));
+    assertEquals(30000, ReflectionTestUtils.getField(refundFactory, "readTimeout"));
+  }
+
+  // Patch 2-3 (1 & 9): Hoàn tiền thành công với response đầy đủ hợp lệ (refund transId khác
+  // transId gốc), sau đó lần gọi lại phải bị chặn ngay mà không gọi lại MoMo
+  @Test
+  void refundPayment_validFullResponse_succeedsAndBlocksSubsequentCall() throws Exception {
     Map<String, Object> payload =
         Map.of("orderId", "MOMO_OK_ONCE", "transId", "9101", "amount", 18000L);
     when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
-        .thenReturn(Map.of("resultCode", 0, "message", "Success"));
+        .thenAnswer(inv -> validRefundResponseFor(inv.getArgument(1), 777000111L));
 
     momoService.refundPayment(payload);
 
@@ -324,14 +365,88 @@ class MomoServiceTest {
     verify(restTemplate, times(1)).postForObject(eq(REFUND_URL), any(), eq(Map.class));
   }
 
-  // Mã lỗi lạ / chưa nhận diện (không thuộc danh sách từ chối xác định) phải giữ trạng thái
-  // UNKNOWN_RECONCILIATION_REQUIRED và chặn lần gọi lại (chỉ gọi HTTP refund đúng 1 lần)
+  // Patch 2-3 (2): resultCode=0 nhưng sai amount -> giữ UNKNOWN, không SUCCEEDED, chặn gọi lại
   @Test
-  void refundPayment_unrecognizedResultCode_keepsUnknownGuardAndBlocksRetry() {
+  void refundPayment_resultCodeZeroWithWrongAmount_keepsUnknownAndBlocksRetry() {
     Map<String, Object> payload =
-        Map.of("orderId", "MOMO_UNKNOWN_CODE", "transId", "9102", "amount", 18000L);
+        Map.of("orderId", "MOMO_BAD_AMT", "transId", "9101", "amount", 18000L);
     when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
-        .thenReturn(Map.of("resultCode", 9999, "message", "Unrecognized gateway state"));
+        .thenAnswer(
+            inv -> {
+              Map<String, Object> resp = validRefundResponseFor(inv.getArgument(1), 777000112L);
+              resp.put("amount", 9000L);
+              return resp;
+            });
+
+    IllegalStateException firstEx =
+        assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    assertTrue(firstEx.getMessage().contains("amount"));
+
+    IllegalStateException secondEx =
+        assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    assertTrue(secondEx.getMessage().contains("chưa xác định được kết quả"));
+    verify(restTemplate, times(1)).postForObject(eq(REFUND_URL), any(), eq(Map.class));
+  }
+
+  // Patch 2-3 (3): resultCode=0 nhưng sai refundOrderId / requestId / partnerCode -> giữ UNKNOWN
+  @ParameterizedTest
+  @ValueSource(strings = {"orderId", "requestId", "partnerCode"})
+  void refundPayment_resultCodeZeroWithMismatchedIdentifier_keepsUnknownAndBlocksRetry(
+      String fieldToTamper) {
+    String orderCode = "MOMO_MISMATCH_" + fieldToTamper.toUpperCase();
+    Map<String, Object> payload = Map.of("orderId", orderCode, "transId", "9101", "amount", 18000L);
+    when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
+        .thenAnswer(
+            inv -> {
+              Map<String, Object> resp = validRefundResponseFor(inv.getArgument(1), 777000113L);
+              // Giả lập trả về orderId gốc hoặc giá trị sai thay vì refundOrderId/requestId đã gửi
+              resp.put(fieldToTamper, "orderId".equals(fieldToTamper) ? orderCode : "WRONG_VALUE");
+              return resp;
+            });
+
+    assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    IllegalStateException secondEx =
+        assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    assertTrue(secondEx.getMessage().contains("chưa xác định được kết quả"));
+    verify(restTemplate, times(1)).postForObject(eq(REFUND_URL), any(), eq(Map.class));
+  }
+
+  // Patch 2-3 (4): resultCode=0 nhưng thiếu trường bắt buộc hoặc transId sai kiểu/<=0 -> giữ
+  // UNKNOWN
+  @ParameterizedTest
+  @ValueSource(strings = {"partnerCode", "orderId", "requestId", "amount", "transId", "badTransId"})
+  void refundPayment_resultCodeZeroWithMissingOrInvalidField_keepsUnknownAndBlocksRetry(
+      String defect) {
+    String orderCode = "MOMO_MISSING_" + defect.toUpperCase();
+    Map<String, Object> payload = Map.of("orderId", orderCode, "transId", "9101", "amount", 18000L);
+    when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
+        .thenAnswer(
+            inv -> {
+              Map<String, Object> resp = validRefundResponseFor(inv.getArgument(1), 777000114L);
+              if ("badTransId".equals(defect)) {
+                resp.put("transId", "not-a-number");
+              } else {
+                resp.remove(defect);
+              }
+              return resp;
+            });
+
+    assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    IllegalStateException secondEx =
+        assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
+    assertTrue(secondEx.getMessage().contains("chưa xác định được kết quả"));
+    verify(restTemplate, times(1)).postForObject(eq(REFUND_URL), any(), eq(Map.class));
+  }
+
+  // Patch 2-3 (5 & 6): Mã trùng định danh (40, 41) và mã không xác định (1080, 1081, 7000, 9999)
+  // đều phải giữ UNKNOWN_RECONCILIATION_REQUIRED và chặn gọi lại (chỉ gọi HTTP refund đúng 1 lần)
+  @ParameterizedTest
+  @ValueSource(ints = {40, 41, 1080, 1081, 7000, 9999})
+  void refundPayment_duplicateOrUnknownResultCode_keepsUnknownGuardAndBlocksRetry(int resultCode) {
+    String orderCode = "MOMO_CODE_" + resultCode;
+    Map<String, Object> payload = Map.of("orderId", orderCode, "transId", "9102", "amount", 18000L);
+    when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
+        .thenReturn(Map.of("resultCode", resultCode, "message", "Ambiguous or duplicate"));
 
     IllegalStateException firstEx =
         assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
@@ -343,14 +458,16 @@ class MomoServiceTest {
     verify(restTemplate, times(1)).postForObject(eq(REFUND_URL), any(), eq(Map.class));
   }
 
-  // Mã từ chối xác định (ví dụ 1080 - MoMo chắc chắn chưa hoàn tiền) mới giải phóng guard
-  @Test
-  void refundPayment_definiteRejectionCode_releasesGuardForControlledRetry() throws Exception {
-    Map<String, Object> payload =
-        Map.of("orderId", "MOMO_DEFINITE_REJECT", "transId", "9103", "amount", 18000L);
+  // Patch 2-3 (8): Mã từ chối xác định theo tài liệu MoMo (20, 21, 1088) mới giải phóng guard
+  @ParameterizedTest
+  @ValueSource(ints = {20, 21, 1088})
+  void refundPayment_definiteRejectionCode_releasesGuardForControlledRetry(int rejectionCode)
+      throws Exception {
+    String orderCode = "MOMO_DEFINITE_REJECT_" + rejectionCode;
+    Map<String, Object> payload = Map.of("orderId", orderCode, "transId", "9103", "amount", 18000L);
     when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
-        .thenReturn(Map.of("resultCode", 1080, "message", "Refund rejected"))
-        .thenReturn(Map.of("resultCode", 0, "message", "Success"));
+        .thenReturn(Map.of("resultCode", rejectionCode, "message", "Refund rejected"))
+        .thenAnswer(inv -> validRefundResponseFor(inv.getArgument(1), 777000115L));
 
     IllegalStateException firstEx =
         assertThrows(IllegalStateException.class, () -> momoService.refundPayment(payload));
@@ -361,7 +478,7 @@ class MomoServiceTest {
   }
 
   // Không xóa đơn hàng khi hết tồn kho; giữ Order(status=4) + Payment(status=1) để đối soát;
-  // chỉ lưu Payment(status=0) khi MoMo xác nhận resultCode=0.
+  // chỉ lưu Payment(status=0) khi MoMo xác nhận resultCode=0 kèm đủ trường đối chiếu hợp lệ.
   @Test
   void handleSuccessfulPayment_outOfStock_preservesOrderAndOnlySavesRefundOnVerifiedSuccess()
       throws Exception {
@@ -372,7 +489,7 @@ class MomoServiceTest {
         .thenReturn(Optional.empty());
     when(paymentRepository.existsByOrder_OrderCodeAndStatus("MOMO01", 0)).thenReturn(false);
     when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
-        .thenReturn(Map.of("resultCode", 0, "message", "Success"));
+        .thenAnswer(inv -> validRefundResponseFor(inv.getArgument(1), 777000116L));
 
     Map<String, Object> ipn = buildSignedIpn("MOMO01", "18000", "9002", "0", PARTNER_CODE);
     boolean fulfilled = momoService.handleSuccessfulPayment(ipn);
@@ -420,7 +537,7 @@ class MomoServiceTest {
         .thenReturn(Optional.empty());
     when(paymentRepository.existsByOrder_OrderCodeAndStatus("MOMO01", 0)).thenReturn(false);
     when(restTemplate.postForObject(eq(REFUND_URL), any(), eq(Map.class)))
-        .thenReturn(Map.of("resultCode", 0));
+        .thenAnswer(inv -> validRefundResponseFor(inv.getArgument(1), 777000117L));
 
     Map<String, Object> ipn = buildSignedIpn("MOMO01", "18000", "9004", "0", PARTNER_CODE);
     boolean fulfilled = momoService.handleSuccessfulPayment(ipn);

@@ -267,7 +267,19 @@ class OrderService_UpdateOrderStatusTest {
     RestTemplate mockRest = mock(RestTemplate.class);
     when(mockRest.postForObject(
             eq("https://test-payment.momo.vn/v2/gateway/api/refund"), any(), eq(Map.class)))
-        .thenReturn(Map.of("resultCode", 0, "message", "Success"));
+        .thenAnswer(
+            inv -> {
+              @SuppressWarnings("unchecked")
+              Map<String, Object> req = (Map<String, Object>) inv.getArgument(1);
+              return Map.of(
+                  "partnerCode", req.get("partnerCode"),
+                  "orderId", req.get("orderId"),
+                  "requestId", req.get("requestId"),
+                  "amount", Long.parseLong(String.valueOf(req.get("amount"))),
+                  "transId", 888999001L,
+                  "resultCode", 0,
+                  "message", "Success");
+            });
 
     OrderService realFlowService =
         new OrderService(
@@ -299,6 +311,58 @@ class OrderService_UpdateOrderStatusTest {
     verify(mockRest, times(1))
         .postForObject(
             eq("https://test-payment.momo.vn/v2/gateway/api/refund"), any(), eq(Map.class));
+  }
+
+  @Test
+  void testUpdateOrderStatus_MomoRefundZeroWithInvalidResponse_NoRestockNoPaymentAndBlocksRetry() {
+    order.setPaymethod("momo");
+    RestTemplate mockRest = mock(RestTemplate.class);
+    when(mockRest.postForObject(
+            eq("https://test-payment.momo.vn/v2/gateway/api/refund"), any(), eq(Map.class)))
+        .thenAnswer(
+            inv -> {
+              @SuppressWarnings("unchecked")
+              Map<String, Object> req = (Map<String, Object>) inv.getArgument(1);
+              return Map.of(
+                  "partnerCode",
+                  req.get("partnerCode"),
+                  "orderId",
+                  req.get("orderId"),
+                  "requestId",
+                  req.get("requestId"),
+                  "amount",
+                  1000L, // sai so với 240000L
+                  "transId",
+                  888999002L,
+                  "resultCode",
+                  0);
+            });
+
+    OrderService realFlowService =
+        new OrderService(
+            orderRepository,
+            userRepository,
+            productRepository,
+            cartRepository,
+            paymentRepository,
+            createRealMomoService(mockRest));
+
+    when(orderRepository.findByIdForUpdate("o1")).thenReturn(Optional.of(order));
+    when(paymentRepository.existsByOrder_OrderCodeAndStatus("ORD123", 0)).thenReturn(false);
+    when(paymentRepository.findFirstByOrder_OrderCodeAndStatus("ORD123", 1))
+        .thenReturn(Optional.of(payment));
+
+    assertThrows(IllegalStateException.class, () -> realFlowService.updateOrderStatus("o1", 4));
+    assertThrows(IllegalStateException.class, () -> realFlowService.updateOrderStatus("o1", 4));
+
+    assertEquals(1, order.getStatus());
+    assertEquals(10, product.getStock());
+    verify(mockRest, times(1))
+        .postForObject(
+            eq("https://test-payment.momo.vn/v2/gateway/api/refund"), any(), eq(Map.class));
+    verify(paymentRepository, never()).save(any());
+    verify(productRepository, never()).save(any());
+    verify(orderRepository, never()).save(any());
   }
 
   @Test
