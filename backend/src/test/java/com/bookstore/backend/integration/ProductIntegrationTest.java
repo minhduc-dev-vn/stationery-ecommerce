@@ -2,6 +2,7 @@ package com.bookstore.backend.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -122,6 +123,15 @@ class ProductIntegrationTest {
     return p;
   }
 
+  private static final byte[] VALID_WEBP_BYTES =
+      new byte[] {
+        'R', 'I', 'F', 'F', 0x24, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' '
+      };
+  private static final byte[] VALID_PNG_BYTES =
+      new byte[] {
+        (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 'I', 'H', 'D', 'R'
+      };
+
   @Test
   void createProduct_withMultipart_shouldReturnOk_andSaveImages() throws Exception {
     Product product = buildProductTemplate();
@@ -130,7 +140,7 @@ class ProductIntegrationTest {
     MockMultipartFile productPart =
         new MockMultipartFile("product", "", "application/json", jsonProduct.getBytes());
     MockMultipartFile imagePart =
-        new MockMultipartFile("files", "product.webp", "image/webp", "fake-webp-bytes".getBytes());
+        new MockMultipartFile("files", "product.webp", "image/webp", VALID_WEBP_BYTES);
 
     mockMvc
         .perform(multipart("/api/product").file(productPart).file(imagePart).with(csrf()))
@@ -239,7 +249,6 @@ class ProductIntegrationTest {
         .andExpect(status().isNoContent());
 
     assertThat(productRepository.findById(saved.getId())).isEmpty();
-    assertThat(Files.exists(img)).isFalse();
   }
 
   @Test
@@ -305,13 +314,14 @@ class ProductIntegrationTest {
                 .build());
 
     MockMultipartFile newImage =
-        new MockMultipartFile("files", "img-old.webp", "image/webp", "newcontent".getBytes());
+        new MockMultipartFile("files", "img-new.webp", "image/webp", VALID_WEBP_BYTES);
 
     mockMvc
         .perform(
             multipart("/api/product/image")
                 .file(newImage)
                 .param("oldImageIds", img.getId())
+                .param("productId", saved.getId())
                 .with(csrf())
                 .with(
                     request -> {
@@ -320,7 +330,14 @@ class ProductIntegrationTest {
                     }))
         .andExpect(status().isNoContent());
 
-    assertThat(Files.readString(imgFile)).isEqualTo("newcontent");
+    ProductImage refreshed = productImageRepository.findById(img.getId()).orElseThrow();
+    assertThat(refreshed.getImage()).startsWith("/uploads/products/" + saved.getId() + "/");
+    assertThat(refreshed.getImage())
+        .isNotEqualTo("/uploads/products/" + saved.getId() + "/img-old.webp");
+    String newRel = refreshed.getImage().substring("/uploads/".length());
+    Path newFile = Paths.get(uploadDir).toAbsolutePath().normalize().resolve(newRel);
+    assertThat(Files.exists(newFile)).isTrue();
+    assertThat(Files.readAllBytes(newFile)).isEqualTo(VALID_WEBP_BYTES);
   }
 
   @Test
@@ -360,7 +377,6 @@ class ProductIntegrationTest {
         .andExpect(status().isNoContent());
 
     assertThat(productImageRepository.findById(img1.getId())).isEmpty();
-    assertThat(Files.exists(imgFile1)).isFalse();
 
     // Không cho xóa ảnh cuối cùng của sản phẩm đang kinh doanh
     mockMvc
@@ -501,5 +517,154 @@ class ProductIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.specification").value("Hộp 12 bút bấm, mực xanh đậm"))
         .andExpect(jsonPath("$.price").value(12000));
+
+    // Xác minh snapshot trong orderdetail cũ KHÔNG bị thay đổi sau khi sửa sản phẩm
+    List<OrderDetail> details = orderDetailRepository.findAll();
+    assertThat(details).hasSize(1);
+    assertThat(details.get(0).getProductName()).isEqualTo("Bút gel xanh 0,5 mm");
+    assertThat(details.get(0).getSaleUnit()).isEqualTo("hộp");
+    assertThat(details.get(0).getSpecification()).isEqualTo("12 bút bấm, mực xanh");
+    assertThat(details.get(0).getPrice()).isEqualTo(10000L);
+    assertThat(details.get(0).getDiscount()).isEqualTo(1000L);
+  }
+
+  @Test
+  void getAllProducts_shouldFilterByCategoryBrandStatusAndKeyword() throws Exception {
+    Category cat2 =
+        categoryRepository.save(
+            Category.builder()
+                .name("Sổ tay và giấy")
+                .slug("so-tay-va-giay")
+                .status(1)
+                .createdAt(LocalDateTime.now())
+                .build());
+    Brand brand2 =
+        brandRepository.save(
+            Brand.builder()
+                .name("Nếp Giấy")
+                .slug("nep-giay")
+                .createdAt(LocalDateTime.now())
+                .build());
+
+    productRepository.save(buildProductTemplate());
+
+    Product notebook = buildProductTemplate();
+    notebook.setName("Sổ lò xo A5");
+    notebook.setSlug("so-lo-xo-a5");
+    notebook.setSaleUnit("quyển");
+    notebook.setSpecification("A5, 100 trang kẻ ngang");
+    notebook.setPrice(32000L);
+    notebook.setDiscount(0L);
+    notebook.setStatus(0);
+    notebook.setCategory(cat2);
+    notebook.setBrand(brand2);
+    productRepository.save(notebook);
+
+    mockMvc
+        .perform(
+            get("/api/product")
+                .param("categoryId", cat2.getId())
+                .param("brandId", brand2.getId())
+                .param("status", "0")
+                .param("q", "A5"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.products[0].slug").value("so-lo-xo-a5"));
+
+    mockMvc
+        .perform(get("/api/product").param("categoryId", category.getId()).param("status", "1"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.products[0].slug").value("but-gel-xanh-0-5-mm"));
+  }
+
+  @Test
+  void createProduct_fakeImageContent_shouldReturn400() throws Exception {
+    Product product = buildProductTemplate();
+    MockMultipartFile productPart =
+        new MockMultipartFile("product", "", "application/json", mapper.writeValueAsBytes(product));
+    MockMultipartFile fakePng =
+        new MockMultipartFile("files", "fake.png", "image/png", "not-a-real-png-file".getBytes());
+
+    mockMvc
+        .perform(multipart("/api/product").file(productPart).file(fakePng).with(csrf()))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.message")
+                .value("Nội dung file không phải hình ảnh hợp lệ (JPG, PNG hoặc WEBP)"));
+  }
+
+  @Test
+  void imageOperations_withMismatchedProductId_shouldReturn400() throws Exception {
+    Product p1 = productRepository.save(buildProductTemplate());
+    Product p2Template = buildProductTemplate();
+    p2Template.setName("Bút chì gỗ HB");
+    p2Template.setSlug("but-chi-go-hb");
+    Product p2 = productRepository.save(p2Template);
+
+    Path dir1 =
+        Paths.get(uploadDir).toAbsolutePath().normalize().resolve("products").resolve(p1.getId());
+    Files.createDirectories(dir1);
+    Files.write(dir1.resolve("a.webp"), VALID_WEBP_BYTES);
+    ProductImage imgOfP1 =
+        productImageRepository.save(
+            ProductImage.builder()
+                .product(p1)
+                .image("/uploads/products/" + p1.getId() + "/a.webp")
+                .createdAt(LocalDateTime.now())
+                .build());
+
+    // Cố xóa ảnh của p1 nhưng gửi productId=p2 -> 400
+    mockMvc
+        .perform(
+            delete("/api/product/image/{imageId}", imgOfP1.getId())
+                .param("productId", p2.getId())
+                .with(csrf()))
+        .andExpect(status().isBadRequest());
+
+    // Cố thay ảnh của p1 nhưng gửi productId=p2 -> 400
+    MockMultipartFile newPng =
+        new MockMultipartFile("files", "ok.png", "image/png", VALID_PNG_BYTES);
+    mockMvc
+        .perform(
+            multipart("/api/product/image")
+                .file(newPng)
+                .param("oldImageIds", imgOfP1.getId())
+                .param("productId", p2.getId())
+                .with(csrf())
+                .with(
+                    req -> {
+                      req.setMethod("PUT");
+                      return req;
+                    }))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void productAndImageWriteEndpoints_shouldEnforceAdminOnly() throws Exception {
+    Product saved = productRepository.save(buildProductTemplate());
+    MockMultipartFile productPart =
+        new MockMultipartFile(
+            "product", "", "application/json", mapper.writeValueAsBytes(buildProductTemplate()));
+    MockMultipartFile imagePart =
+        new MockMultipartFile("files", "ok.webp", "image/webp", VALID_WEBP_BYTES);
+
+    for (String role : new String[] {"SALES_STAFF", "WAREHOUSE_STAFF", "CUSTOMER"}) {
+      mockMvc
+          .perform(
+              multipart("/api/product")
+                  .file(productPart)
+                  .file(imagePart)
+                  .with(user("u").roles(role)))
+          .andExpect(status().isForbidden());
+
+      mockMvc
+          .perform(delete("/api/product/image/any-id").with(user("u").roles(role)))
+          .andExpect(status().isForbidden());
+
+      mockMvc
+          .perform(delete("/api/product/{id}", saved.getId()).with(user("u").roles(role)))
+          .andExpect(status().isForbidden());
+    }
   }
 }

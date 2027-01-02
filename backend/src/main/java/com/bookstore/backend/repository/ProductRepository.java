@@ -45,6 +45,27 @@ public interface ProductRepository extends JpaRepository<Product, String> {
   @Query(
       """
       SELECT p FROM Product p
+      WHERE (:status IS NULL OR p.status = :status)
+        AND (:categoryId IS NULL OR :categoryId = '' OR p.category.id = :categoryId)
+        AND (:brandId IS NULL OR :brandId = '' OR p.brand.id = :brandId)
+        AND (
+          :q IS NULL OR :q = ''
+          OR LOWER(p.name) LIKE LOWER(CONCAT('%', :q, '%'))
+          OR LOWER(p.brand.name) LIKE LOWER(CONCAT('%', :q, '%'))
+          OR LOWER(p.category.name) LIKE LOWER(CONCAT('%', :q, '%'))
+          OR LOWER(p.specification) LIKE LOWER(CONCAT('%', :q, '%'))
+        )
+      """)
+  Page<Product> findAdminProducts(
+      @Param("q") String q,
+      @Param("status") Integer status,
+      @Param("categoryId") String categoryId,
+      @Param("brandId") String brandId,
+      Pageable pageable);
+
+  @Query(
+      """
+      SELECT p FROM Product p
       WHERE p.status = :status
         AND (:categorySlug IS NULL OR p.category.slug = :categorySlug)
         AND (:discountedOnly = false OR p.discount > 0)

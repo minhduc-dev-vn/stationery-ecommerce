@@ -28,8 +28,15 @@ public class ProductController {
       @RequestParam(defaultValue = "1") int page,
       @RequestParam(defaultValue = "12") int limit,
       @RequestParam(required = false) String q,
-      @RequestParam(required = false) Integer status) {
-    Page<ProductDTO> productPage = productService.getAllProducts(page, limit, q, status);
+      @RequestParam(required = false) Integer status,
+      @RequestParam(required = false) String categoryId,
+      @RequestParam(required = false) String brandId) {
+    boolean hasCategoryOrBrand =
+        (categoryId != null && !categoryId.isBlank()) || (brandId != null && !brandId.isBlank());
+    Page<ProductDTO> productPage =
+        hasCategoryOrBrand
+            ? productService.getAllProducts(page, limit, q, status, categoryId, brandId)
+            : productService.getAllProducts(page, limit, q, status);
 
     return ResponseEntity.ok(
         Map.of(
@@ -147,10 +154,10 @@ public class ProductController {
 
   @PatchMapping("/status/{id}")
   public ResponseEntity<?> updateProductStatus(
-      @PathVariable String id, @RequestBody Map<String, Integer> body) {
-    Integer status = body.get("status");
+      @PathVariable String id, @RequestBody(required = false) Map<String, Integer> body) {
+    Integer status = body != null ? body.get("status") : null;
     if (status == null) {
-      throw new IllegalArgumentException("Status is required");
+      throw new IllegalArgumentException("Trạng thái sản phẩm không được để trống");
     }
 
     Product updated = productService.updateProductStatus(id, status);
@@ -170,14 +177,25 @@ public class ProductController {
   @PutMapping(value = "/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<Void> updateProductImages(
       @RequestParam(value = "oldImageIds", required = false) List<String> oldImageIds,
+      @RequestParam(value = "productId", required = false) String productId,
       @RequestPart(value = "files", required = false) List<MultipartFile> files) {
-    productService.updateProductImages(files, oldImageIds);
+    if (productId != null && !productId.isBlank()) {
+      productService.updateProductImages(files, oldImageIds, productId);
+    } else {
+      productService.updateProductImages(files, oldImageIds);
+    }
     return ResponseEntity.noContent().build();
   }
 
   @DeleteMapping("/image/{imageId}")
-  public ResponseEntity<Void> deleteProductImage(@PathVariable String imageId) {
-    productService.deleteProductImage(imageId);
+  public ResponseEntity<Void> deleteProductImage(
+      @PathVariable String imageId,
+      @RequestParam(value = "productId", required = false) String productId) {
+    if (productId != null && !productId.isBlank()) {
+      productService.deleteProductImage(imageId, productId);
+    } else {
+      productService.deleteProductImage(imageId);
+    }
     return ResponseEntity.noContent().build();
   }
 }

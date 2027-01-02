@@ -22,8 +22,10 @@ import com.bookstore.backend.repository.OrderDetailRepository;
 import com.bookstore.backend.repository.ProductImageRepository;
 import com.bookstore.backend.repository.ProductRepository;
 import jakarta.persistence.EntityNotFoundException;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -147,12 +149,19 @@ class ProductService_ImageAndDeleteTest {
         () -> productService.updateProductImages(List.of(file), List.of("img1")));
   }
 
+  private static final byte[] VALID_JPEG_BYTES =
+      new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 16, 'J', 'F', 'I', 'F'};
+  private static final byte[] VALID_WEBP_BYTES =
+      new byte[] {'R', 'I', 'F', 'F', 16, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' '};
+
   @Test
-  void testUpdateProductImages_ImageNotFound() {
+  void testUpdateProductImages_ImageNotFound() throws IOException {
     MultipartFile file = mock(MultipartFile.class);
     when(file.isEmpty()).thenReturn(false);
+    when(file.getSize()).thenReturn((long) VALID_JPEG_BYTES.length);
     when(file.getOriginalFilename()).thenReturn("test.jpg");
     when(file.getContentType()).thenReturn("image/jpeg");
+    when(file.getInputStream()).thenAnswer(inv -> new ByteArrayInputStream(VALID_JPEG_BYTES));
     when(productImageRepository.findById("img1")).thenReturn(Optional.empty());
 
     assertThrows(
@@ -161,24 +170,36 @@ class ProductService_ImageAndDeleteTest {
   }
 
   @Test
-  void testUpdateProductImages_IOException() throws IOException {
+  void testUpdateProductImages_IOException_KeepsOldFileIntact() throws IOException {
     MultipartFile file = mock(MultipartFile.class);
     Path productDir = tempDir.resolve("products").resolve("prod1");
     Files.createDirectories(productDir);
-    Files.writeString(productDir.resolve("test.jpg"), "old");
+    Path oldFile = productDir.resolve("test.jpg");
+    Files.writeString(oldFile, "old-safe-content");
 
     ProductImage img =
-        ProductImage.builder().id("img1").image("/uploads/products/prod1/test.jpg").build();
+        ProductImage.builder()
+            .id("img1")
+            .product(product)
+            .image("/uploads/products/prod1/test.jpg")
+            .build();
 
     lenient().when(file.isEmpty()).thenReturn(false);
+    lenient().when(file.getSize()).thenReturn((long) VALID_JPEG_BYTES.length);
     lenient().when(file.getOriginalFilename()).thenReturn("test.jpg");
     lenient().when(file.getContentType()).thenReturn("image/jpeg");
+    lenient()
+        .when(file.getInputStream())
+        .thenAnswer(inv -> new ByteArrayInputStream(VALID_JPEG_BYTES));
     when(productImageRepository.findById("img1")).thenReturn(Optional.of(img));
     doThrow(new IOException("FAIL")).when(file).transferTo(any(File.class));
 
     assertThrows(
         RuntimeException.class,
         () -> productService.updateProductImages(List.of(file), List.of("img1")));
+    // Ảnh cũ vẫn phải tồn tại và giữ nguyên nội dung khi ghi mới thất bại
+    assertTrue(Files.exists(oldFile));
+    assertTrue("old-safe-content".equals(Files.readString(oldFile)));
   }
 
   @Test
@@ -187,7 +208,8 @@ class ProductService_ImageAndDeleteTest {
 
     Path productDir = tempDir.resolve("products").resolve("prod1");
     Files.createDirectories(productDir);
-    Files.writeString(productDir.resolve("test.webp"), "old-content");
+    Path oldFile = productDir.resolve("test.webp");
+    Files.writeString(oldFile, "old-content");
 
     ProductImage img =
         ProductImage.builder()
@@ -197,20 +219,25 @@ class ProductService_ImageAndDeleteTest {
             .build();
 
     when(file.isEmpty()).thenReturn(false);
+    when(file.getSize()).thenReturn((long) VALID_WEBP_BYTES.length);
     when(file.getOriginalFilename()).thenReturn("test.webp");
     when(file.getContentType()).thenReturn("image/webp");
+    when(file.getInputStream()).thenAnswer(inv -> new ByteArrayInputStream(VALID_WEBP_BYTES));
     when(productImageRepository.findById("img1")).thenReturn(Optional.of(img));
 
     doAnswer(
             inv -> {
               File dest = inv.getArgument(0);
-              assertTrue(dest.exists());
+              Files.write(dest.toPath(), VALID_WEBP_BYTES);
               return null;
             })
         .when(file)
         .transferTo(any(File.class));
 
     assertDoesNotThrow(() -> productService.updateProductImages(List.of(file), List.of("img1")));
+    verify(productImageRepository).save(img);
+    // File cũ bị xóa sau khi tạo file mới và cập nhật DB thành công
+    assertTrue(!Files.exists(oldFile));
   }
 
   @Test
@@ -264,5 +291,58 @@ class ProductService_ImageAndDeleteTest {
 
     assertDoesNotThrow(() -> productService.deleteProductImage("img1"));
     verify(productImageRepository).delete(img);
+  }
+
+  @Test
+  void testUpdateProductImages_WrongProductOwnership_Rejected() throws IOException {
+    MultipartFile file = mock(MultipartFile.class);
+    when(file.isEmpty()).thenReturn(false);
+    when(file.getSize()).thenReturn((long) VALID_WEBP_BYTES.length);
+    when(file.getOriginalFilename()).thenReturn("new.webp");
+    when(file.getContentType()).thenReturn("image/webp");
+    when(file.getInputStream()).thenAnswer(inv -> new ByteArrayInputStream(VALID_WEBP_BYTES));
+
+    Product otherProduct = Product.builder().id("prod-other").status(1).build();
+    ProductImage img =
+        ProductImage.builder()
+            .id("img1")
+            .product(otherProduct)
+            .image("/uploads/products/prod-other/a.webp")
+            .build();
+    when(productImageRepository.findById("img1")).thenReturn(Optional.of(img));
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> productService.updateProductImages(List.of(file), List.of("img1"), "prod1"));
+  }
+
+  @Test
+  void testDeleteProductImage_WrongProductOwnership_Rejected() {
+    Product otherProduct = Product.builder().id("prod-other").status(1).build();
+    ProductImage img =
+        ProductImage.builder()
+            .id("img1")
+            .product(otherProduct)
+            .image("/uploads/products/prod-other/a.webp")
+            .build();
+    when(productImageRepository.findById("img1")).thenReturn(Optional.of(img));
+
+    assertThrows(
+        IllegalArgumentException.class, () -> productService.deleteProductImage("img1", "prod1"));
+  }
+
+  @Test
+  void testUpdateProductImages_FakeContent_Rejected() throws IOException {
+    MultipartFile fakeFile = mock(MultipartFile.class);
+    byte[] textBytes = "plain text not webp".getBytes(StandardCharsets.UTF_8);
+    when(fakeFile.isEmpty()).thenReturn(false);
+    when(fakeFile.getSize()).thenReturn((long) textBytes.length);
+    when(fakeFile.getOriginalFilename()).thenReturn("fake.webp");
+    when(fakeFile.getContentType()).thenReturn("image/webp");
+    when(fakeFile.getInputStream()).thenAnswer(inv -> new ByteArrayInputStream(textBytes));
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> productService.updateProductImages(List.of(fakeFile), List.of("img1")));
   }
 }

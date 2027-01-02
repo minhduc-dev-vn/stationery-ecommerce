@@ -21,6 +21,7 @@ import com.bookstore.backend.repository.OrderDetailRepository;
 import com.bookstore.backend.repository.ProductImageRepository;
 import com.bookstore.backend.repository.ProductRepository;
 import jakarta.persistence.EntityNotFoundException;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -97,10 +98,13 @@ class ProductService_UpdateTest {
 
   @Test
   void testUpdateProduct_Success() throws IOException {
+    byte[] validWebp = new byte[] {'R', 'I', 'F', 'F', 16, 0, 0, 0, 'W', 'E', 'B', 'P'};
     MultipartFile file = mock(MultipartFile.class);
     when(file.isEmpty()).thenReturn(false);
+    when(file.getSize()).thenReturn((long) validWebp.length);
     when(file.getOriginalFilename()).thenReturn("abc.webp");
     when(file.getContentType()).thenReturn("image/webp");
+    when(file.getInputStream()).thenAnswer(inv -> new ByteArrayInputStream(validWebp));
     doNothing().when(file).transferTo(any(File.class));
 
     when(productRepository.findById("prod1")).thenReturn(Optional.of(existingProduct));
@@ -137,10 +141,13 @@ class ProductService_UpdateTest {
 
   @Test
   void testUpdateProduct_FileTransferException() throws IOException {
+    byte[] validJpeg = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 16};
     MultipartFile file = mock(MultipartFile.class);
     when(file.isEmpty()).thenReturn(false);
+    when(file.getSize()).thenReturn((long) validJpeg.length);
     when(file.getOriginalFilename()).thenReturn("abc.jpg");
     when(file.getContentType()).thenReturn("image/jpeg");
+    when(file.getInputStream()).thenAnswer(inv -> new ByteArrayInputStream(validJpeg));
     doThrow(new IOException("FAIL")).when(file).transferTo(any(File.class));
 
     when(productRepository.findById("prod1")).thenReturn(Optional.of(existingProduct));
